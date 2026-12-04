@@ -7,7 +7,7 @@ from frappe import _
 EXACT_SQL_QUERY = """SELECT DISTINCT
     u.user_id,
     g.emp_name,
-    g.sol_id,
+    COALESCE(upr.sol_id, g.sol_id) AS sol_id,
     u.role_id,
     upr.user_work_class,
     c.disabled_from_date,
@@ -35,10 +35,39 @@ ORDER BY
     u.role_id;"""
 
 
-ALLOWED_ROLES = {"Operations Support Executive", "CBS Support Executive", "System Manager", "Administrator"}
+ALLOWED_ROLES = {
+    "Operations Support Executive",
+    "CBS Support Executive",
+    "System Manager",
+    "Administrator",
+    "Branch Manager",
+    "Branch Operations Manager",
+    "FinUser Maker",
+    "FinUser Checker"
+}
+
+ALL_BRANCH_ROLES = {
+    "Operations Support Executive",
+    "CBS Support Executive",
+    "System Manager",
+    "Administrator"
+}
+
+MAKER_ROLES = {
+    "Branch Manager",
+    "FinUser Maker",
+    "System Manager",
+    "Administrator"
+}
+
+CHECKER_ROLES = {
+    "Branch Operations Manager",
+    "FinUser Checker",
+    "System Manager",
+    "Administrator"
+}
+
 RESIGNED_ACCESS_ROLES = {"CBS Support Executive", "System Manager", "Administrator"}
-
-
 ROLE_UPDATE_ACCESS_ROLES = {"CBS Support Executive", "System Manager", "Administrator"}
 
 
@@ -49,6 +78,60 @@ def check_access():
     user_roles = set(frappe.get_roles(frappe.session.user))
     if frappe.session.user != "Administrator" and not (user_roles & ALLOWED_ROLES):
         frappe.throw(_("Access Denied: You do not have permission to access Finacle User Management."), frappe.PermissionError)
+
+
+def can_approve_requests():
+    """Checks if current logged in user has Checker permissions."""
+    if frappe.session.user == "Administrator":
+        return True
+    user_roles = set(frappe.get_roles(frappe.session.user))
+    return bool(user_roles & CHECKER_ROLES)
+
+
+def can_create_deputation():
+    """Checks if current logged in user has Maker permissions."""
+    if frappe.session.user == "Administrator":
+        return True
+    user_roles = set(frappe.get_roles(frappe.session.user))
+    return bool(user_roles & MAKER_ROLES)
+
+
+def get_user_allowed_sol_ids():
+    """
+    Returns list of SOL IDs allowed for the logged in user.
+    Admin and Head Office roles get None (meaning ALL branches allowed).
+    Branch Managers and local users get only their mapped SOL ID(s).
+    """
+    if frappe.session.user == "Administrator":
+        return None
+
+    user_roles = set(frappe.get_roles(frappe.session.user))
+    if user_roles & ALL_BRANCH_ROLES:
+        return None
+
+    # Fetch SOL ID mapped to user from Employee master
+    emp = frappe.db.get_value(
+        "Employee",
+        {"user_id": frappe.session.user, "status": "Active"},
+        ["name", "sol_id", "branch", "sahayog_branch"],
+        as_dict=True
+    )
+
+    allowed_sols = set()
+    if emp:
+        if emp.sol_id:
+            allowed_sols.add(str(emp.sol_id).strip())
+        if emp.branch:
+            # Check if branch name matches sol_id or code
+            sol = frappe.db.get_value("Sahayog Branch", {"name": emp.branch}, "sol_id") or frappe.db.get_value("Sahayog Branch", {"branch": emp.branch}, "sol_id")
+            if sol:
+                allowed_sols.add(str(sol).strip())
+        if emp.sahayog_branch:
+            sol = frappe.db.get_value("Sahayog Branch", {"name": emp.sahayog_branch}, "sol_id")
+            if sol:
+                allowed_sols.add(str(sol).strip())
+
+    return list(allowed_sols) if allowed_sols else []
 
 
 def check_role_update_access():
@@ -84,22 +167,30 @@ def get_finacle_dr_connection():
     from banking_api.banking_api.doctype.database_configuration.database_configuration import (
         get_db_connection,
     )
-    return get_db_connection(database="Finacle Production DR", timeout=15)
+    return get_db_connection(database="Finacle Migration", timeout=15)
 
 
 def get_context(context):
     context.no_cache = 1
 
     check_access()
+    try:
+        context.csrf_token = frappe.sessions.get_csrf_token()
+    except Exception:
+        context.csrf_token = getattr(getattr(frappe.session, 'data', None), 'csrf_token', '') or ''
     context.can_manage_resigned = can_manage_resigned()
     context.can_update_role = can_update_role()
     context.can_disable_user = can_disable_user()
+    context.can_create_deputation = can_create_deputation()
+    context.can_approve_requests = can_approve_requests()
 
     context.is_guest = False
 
-    # 1. Fetch Sahayog Branches from MariaDB
-    branches = frappe.db.sql(
-        """
+    # Get allowed SOL IDs for logged in user (BM gets only their branch, Admin gets None = all)
+    allowed_sol_ids = get_user_allowed_sol_ids()
+
+    # 1. Fetch Sahayog Branches from MariaDB (filtered by user's authorized branch if restricted)
+    branch_query = """
         SELECT 
             sol_id AS code,
             branch AS name,
@@ -108,10 +199,18 @@ def get_context(context):
             IFNULL(district, '') AS district
         FROM `tabSahayog Branch`
         WHERE IFNULL(sol_id, '') != ''
-        ORDER BY CAST(sol_id AS UNSIGNED) ASC, sol_id ASC
-        """,
-        as_dict=True,
-    )
+    """
+    if allowed_sol_ids is not None:
+        if not allowed_sol_ids:
+            # BM has no mapped branch
+            branch_query += " AND 1=0 "
+            branches = frappe.db.sql(branch_query, as_dict=True)
+        else:
+            branch_query += " AND sol_id IN %(sols)s ORDER BY CAST(sol_id AS UNSIGNED) ASC, sol_id ASC "
+            branches = frappe.db.sql(branch_query, {"sols": tuple(allowed_sol_ids)}, as_dict=True)
+    else:
+        branch_query += " ORDER BY CAST(sol_id AS UNSIGNED) ASC, sol_id ASC "
+        branches = frappe.db.sql(branch_query, as_dict=True)
 
     # 2. Execute query on Finacle DR including NULL date users as active
     fin_counts = {}
@@ -142,6 +241,14 @@ def get_context(context):
     context.branches = branches
     context.total_query_records = total_query_records
 
+    # Pass all active Sahayog branches for Deputation branch search dropdown
+    context.all_sahayog_branches = frappe.db.sql("""
+        SELECT DISTINCT sol_id as code, branch as name
+        FROM `tabSahayog Branch`
+        WHERE IFNULL(sol_id, '') != ''
+        ORDER BY CAST(sol_id AS UNSIGNED) ASC, sol_id ASC
+    """, as_dict=True)
+
     # Pass all active users for instant User View search & listing
     all_users_list = []
     branch_map = {str(b["code"]): b["name"] for b in branches}
@@ -153,6 +260,11 @@ def get_context(context):
             continue
         u_name = str(r[1] or "").strip() or u_id
         u_sol = str(r[2] or "").strip()
+
+        # Restrict users for BM/BOM: Only include users mapped to their authorized branch
+        if allowed_sol_ids is not None and u_sol not in allowed_sol_ids:
+            continue
+
         u_role = str(r[3] or "").strip()
         u_work_class = str(r[4] or "").strip()
         all_users_list.append({
@@ -164,6 +276,10 @@ def get_context(context):
             "role_id": u_role,
             "work_class": u_work_class,
         })
+
+    # For BM/BOM, total records should reflect only their branch users count
+    if allowed_sol_ids is not None:
+        context.total_query_records = len(all_users_list)
     # Enrich with ERPNext employee ID and designation (strictly numeric emp id only, strictly exclude prefix)
     erp_emps = frappe.db.sql(
         "SELECT name, IFNULL(designation, '') AS designation FROM `tabEmployee` WHERE name REGEXP '^[0-9]+$'",
@@ -184,10 +300,12 @@ def get_context(context):
         u["designation"] = info.get("designation", "")
 
     context.all_users = all_users_list
+    context.is_restricted_user = True if allowed_sol_ids is not None else False
+    context.allowed_sol_ids = allowed_sol_ids or []
 
     return context
 
-
+# branch users: Fetches all users for a specific branch (SOL ID) from Finacle DR "get" table.
 @frappe.whitelist()
 def get_branch_users(sol_id):
     check_access()
@@ -274,12 +392,12 @@ def get_branch_users(sol_id):
         "total": len(users_list),
     }
 
-
+# resign employee: Fetches all resigned employees from ERPNext and matches with Finacle Migration DR users to identify those still active in Finacle.
 @frappe.whitelist()
 def get_resigned_employees():
     check_resigned_access()
     """
-    Fetch ALL Left employees from ERPNext and match with Finacle Production DR users.
+    Fetch ALL Left employees from ERPNext and match with Finacle Migration DR users.
     u.user_id format e.g. SAH001754 -> non-zero digits matched with Employee name e.g. 1754.
     """
     if not frappe.session.user or frappe.session.user == "Guest":
@@ -302,7 +420,7 @@ def get_resigned_employees():
         as_dict=True,
     )
 
-    # 2. Query all Finacle Production DR users
+    # 2. Query all Finacle Migration DR users
     fin_map = {}
     today = datetime.date.today()
 
@@ -395,7 +513,7 @@ def get_resigned_employees():
         "active_in_finacle_count": len(resigned_list),
     }
 
-
+# get_missing_in_finacle_employees: Fetches all Active employees from ERPNext and identifies those missing in Finacle DR "get" table.
 @frappe.whitelist()
 def get_missing_in_finacle_employees():
     check_resigned_access()
@@ -484,8 +602,7 @@ def get_missing_in_finacle_employees():
         "total": len(missing_list),
     }
 
-
-
+# update_user_role: Updates user role in Finacle database table finfadm.urm_user_role_tbl.
 @frappe.whitelist()
 def update_user_role(user_id, old_role, new_role):
     check_role_update_access()
@@ -503,20 +620,22 @@ def update_user_role(user_id, old_role, new_role):
 
     conn = None
     try:
-        if frappe.db.exists("Database Configuration", {"database": "Finacle Production"}):
-            conn = get_db_connection(database="Finacle Production", timeout=15)
-        elif frappe.db.exists("Database Configuration", {"name": "Finacle Production"}):
-            conn = get_db_connection(name="Finacle Production", timeout=15)
+        if frappe.db.exists("Database Configuration", {"database": "Finacle Migration"}):
+            conn = get_db_connection(database="Finacle Migration", timeout=15)
+        elif frappe.db.exists("Database Configuration", {"name": "Finacle Migration"}):
+            conn = get_db_connection(name="Finacle Migration", timeout=15)
         else:
             conn = get_finacle_dr_connection()
 
         cur = conn.cursor()
         if old_role:
+            # role id updation query with old_role in WHERE clause to ensure correct update
             cur.execute(
                 "UPDATE finfadm.urm_user_role_tbl SET role_id = %s WHERE user_id = %s AND role_id = %s",
                 (new_role, user_id, old_role),
             )
         else:
+            # role id updation query without old_role in WHERE clause (for cases where old_role is unknown)
             cur.execute(
                 "UPDATE finfadm.urm_user_role_tbl SET role_id = %s WHERE user_id = %s",
                 (new_role, user_id),
@@ -536,12 +655,13 @@ def update_user_role(user_id, old_role, new_role):
         }
 
 
+# disable_finacle_user: Disables user login in Finacle database table finfadm.user_creds_tbl.
 @frappe.whitelist()
 def disable_finacle_user(user_id, emp_id=None):
     """
-    Disable user in Finacle Production database by setting:
+    Disable user in Finacle Migration database by setting:
     disabled_from_date = CURRENT_TIMESTAMP, disabled_upto_date = TIMESTAMP '2099-11-09 00:00:00.000'
-    Uses Database Configuration: 'Finacle Production' (or falls back to DR if not configured)
+    Uses Database Configuration: 'Finacle Migration' (or falls back to DR if not configured)
     """
     check_resigned_access()
 
@@ -556,15 +676,16 @@ def disable_finacle_user(user_id, emp_id=None):
 
     conn = None
     try:
-        # Check if writable 'Finacle Production' configuration exists, else use available Finacle config
-        if frappe.db.exists("Database Configuration", {"database": "Finacle Production"}):
-            conn = get_db_connection(database="Finacle Production", timeout=15)
-        elif frappe.db.exists("Database Configuration", {"name": "Finacle Production"}):
-            conn = get_db_connection(name="Finacle Production", timeout=15)
+        # Check if writable 'Finacle Migration' configuration exists, else use available Finacle config
+        if frappe.db.exists("Database Configuration", {"database": "Finacle Migration"}):
+            conn = get_db_connection(database="Finacle Migration", timeout=15)
+        elif frappe.db.exists("Database Configuration", {"name": "Finacle Migration"}):
+            conn = get_db_connection(name="Finacle Migration", timeout=15)
         else:
             conn = get_finacle_dr_connection()
 
         cur = conn.cursor()
+        # deactivation query: disables user in Finacle
         query = """
             UPDATE finfadm.user_creds_tbl
             SET
@@ -586,4 +707,512 @@ def disable_finacle_user(user_id, emp_id=None):
             "status": "error",
             "message": _("Failed to update Finacle database: {0}").format(str(e))
         }
+
+
+# create_deputation_request: BM creates temporary deputation request in Employee finuser_items child table.
+@frappe.whitelist()
+def create_deputation_request(user_id, current_sol_id, depute_sol_id, from_date, to_date, remarks=None):
+    """
+    Creates a new Deputation item under Employee.finuser_items child table.
+    """
+    check_access()
+
+    if not can_create_deputation():
+        frappe.throw(_("Permission Denied: Only Branch Manager or authorized FinUser Maker can initiate deputation."), frappe.PermissionError)
+
+    allowed_sols = get_user_allowed_sol_ids()
+    if allowed_sols is not None and str(current_sol_id).strip() not in allowed_sols:
+        frappe.throw(_("Permission Denied: You can only depute users from your authorized branch ({0}).").format(", ".join(allowed_sols)), frappe.PermissionError)
+
+    if not user_id or not current_sol_id or not depute_sol_id or not from_date or not to_date:
+        frappe.throw(_("Please provide all required fields: User ID, Current SOL, Depute SOL, From Date, and To Date."))
+
+    if not remarks or not str(remarks).strip():
+        frappe.throw(_("Remarks / Purpose is mandatory."))
+
+    if current_sol_id == depute_sol_id:
+        frappe.throw(_("Depute SOL ID cannot be identical to Current SOL ID."))
+
+    if str(to_date) < str(from_date):
+        frappe.throw(_("To Date cannot be before From Date."))
+
+    emp_name = _get_employee_by_user_id(user_id)
+    if not emp_name:
+        frappe.throw(_("No active Employee record found linked to Finacle User {0}.").format(user_id))
+
+    emp_doc = frappe.get_doc("Employee", emp_name)
+    emp_doc.append("finuser_items", {
+        "action_type": "Deputation",
+        "status": "Pending Checker Approval",
+        "current_sol_id": current_sol_id,
+        "depute_sol_id": depute_sol_id,
+        "from_date": from_date,
+        "to_date": to_date,
+        "remarks": remarks,
+        "maker_id": frappe.session.user,
+        "maker_datetime": frappe.utils.now_datetime(),
+    })
+    emp_doc.save(ignore_permissions=True)
+
+    return {
+        "status": "success",
+        "employee": emp_doc.name,
+        "message": _("Deputation request for {0} submitted to Checker for approval.").format(emp_doc.employee_name or user_id)
+    }
+
+
+# approve_finuser_item: BOM approves pending deputation, validates maker!=checker, and updates SOL in Finacle.
+@frappe.whitelist()
+def approve_finuser_item(employee, row_name, remarks):
+    """
+    Approves a pending FinUser item row in Employee child table.
+    """
+    check_access()
+
+    if not can_approve_requests():
+        frappe.throw(_("Permission Denied: Only Branch Operations Manager (BOM) or authorized FinUser Checker can approve requests."), frappe.PermissionError)
+
+    if not remarks or not str(remarks).strip():
+        frappe.throw(_("Approval remarks are required."))
+
+    emp_doc = frappe.get_doc("Employee", employee)
+    row = next((r for r in emp_doc.finuser_items if r.name == row_name), None)
+    if not row:
+        frappe.throw(_("FinUser item row not found."))
+
+    if row.status != "Pending Checker Approval":
+        frappe.throw(_("Only pending items can be approved."))
+
+    if frappe.session.user == row.maker_id:
+        frappe.throw(_("Maker and Checker cannot be the same user."))
+
+    row.checker_id = frappe.session.user
+    row.checker_datetime = frappe.utils.now_datetime()
+    row.checker_remarks = remarks
+    row.status = "Active" if row.action_type == "Deputation" else "Approved"
+
+    if row.action_type == "Deputation":
+        finacle_user_id = emp_doc.user_id or emp_doc.name
+        _update_finacle_sol(
+            user_id=finacle_user_id,
+            target_sol=row.depute_sol_id,
+            current_sol=row.current_sol_id,
+            action="Deputation"
+        )
+
+    emp_doc.save(ignore_permissions=True)
+    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    if row.action_type == "Deputation":
+        msg = _("Deputation request for {0} approved successfully! SOL updated to {1} in Finacle.").format(emp_title, row.depute_sol_id)
+    else:
+        msg = _("Request for {0} approved successfully.").format(emp_title)
+    return {"status": "success", "message": msg}
+
+
+# reject_finuser_item: BOM rejects pending deputation with mandatory remarks, ensuring maker!=checker.
+@frappe.whitelist()
+def reject_finuser_item(employee, row_name, remarks):
+    """
+    Rejects a pending FinUser item row in Employee child table.
+    """
+    check_access()
+
+    if not can_approve_requests():
+        frappe.throw(_("Permission Denied: Only Branch Operations Manager (BOM) or authorized FinUser Checker can reject requests."), frappe.PermissionError)
+
+    if not remarks:
+        frappe.throw(_("Remarks are required to reject."))
+
+    emp_doc = frappe.get_doc("Employee", employee)
+    row = next((r for r in emp_doc.finuser_items if r.name == row_name), None)
+    if not row:
+        frappe.throw(_("FinUser item row not found."))
+
+    if row.status != "Pending Checker Approval":
+        frappe.throw(_("Only pending items can be rejected."))
+
+    if frappe.session.user == row.maker_id:
+        frappe.throw(_("Maker and Checker cannot be the same user."))
+
+    row.checker_id = frappe.session.user
+    row.checker_datetime = frappe.utils.now_datetime()
+    row.checker_remarks = remarks
+    row.status = "Rejected"
+
+    emp_doc.save(ignore_permissions=True)
+    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    return {"status": "success", "message": _("Deputation request for {0} rejected successfully.").format(emp_title)}
+
+
+# reverse_deputation_item: Manually reverts active deputation early and restores base SOL ID in Finacle.
+@frappe.whitelist()
+def reverse_deputation_item(employee, row_name, remarks=None):
+    """
+    Manually reverses an active deputation and restores base SOL ID.
+    """
+    check_access()
+
+    if not (can_approve_requests() or can_create_deputation()):
+        frappe.throw(_("Permission Denied: Only authorized Maker, Branch Operations Manager (BOM), or FinUser Checker can reverse deputations."), frappe.PermissionError)
+
+    if not remarks or not str(remarks).strip():
+        frappe.throw(_("Reversal remarks are required."))
+
+    emp_doc = frappe.get_doc("Employee", employee)
+    row = next((r for r in emp_doc.finuser_items if r.name == row_name), None)
+    if not row or row.action_type != "Deputation" or row.status != "Active" or row.is_reversed:
+        frappe.throw(_("Only active deputations can be reversed."))
+
+    allowed_sols = get_user_allowed_sol_ids()
+    if allowed_sols is not None and row.depute_sol_id not in allowed_sols:
+        frappe.throw(_("Permission Denied: Only the deputed (target) branch Checker or Admin can reverse this deputation."), frappe.PermissionError)
+
+    row.is_reversed = 1
+    row.reversal_date = frappe.utils.now_datetime()
+    row.status = "Reversed"
+    clean_remarks = str(remarks).strip()
+    row.remarks = (row.remarks or "") + f"\nReversal Remark ({frappe.session.user}): {clean_remarks}"
+
+    finacle_user_id = emp_doc.user_id or emp_doc.name
+    _update_finacle_sol(
+        user_id=finacle_user_id,
+        target_sol=row.current_sol_id,
+        current_sol=row.depute_sol_id,
+        action="Reversal"
+    )
+
+    emp_doc.save(ignore_permissions=True)
+    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    return {"status": "success", "message": _("Deputation for {0} reversed and base SOL {1} restored.").format(emp_title, row.current_sol_id)}
+
+
+# extend_deputation_item: Checker extends an active deputation's to_date with mandatory remarks.
+@frappe.whitelist()
+def extend_deputation_item(employee, row_name, new_to_date, remarks):
+    """
+    Extends an active deputation's to_date after Checker authorization and date validation.
+    """
+    check_access()
+
+    if not (can_approve_requests() or can_create_deputation()):
+        frappe.throw(_("Permission Denied: Only authorized Maker, Branch Operations Manager (BOM), or FinUser Checker can extend deputations."), frappe.PermissionError)
+
+    if not new_to_date:
+        frappe.throw(_("New To Date is required."))
+
+    if not remarks or not str(remarks).strip():
+        frappe.throw(_("Extension remarks are required."))
+
+    emp_doc = frappe.get_doc("Employee", employee)
+    row = next((r for r in emp_doc.finuser_items if r.name == row_name), None)
+    if not row or row.action_type != "Deputation" or row.status != "Active" or row.is_reversed:
+        frappe.throw(_("Only active deputations can be extended."))
+
+    allowed_sols = get_user_allowed_sol_ids()
+    if allowed_sols is not None and row.depute_sol_id not in allowed_sols:
+        frappe.throw(_("Permission Denied: Only the deputed (target) branch Checker or Admin can extend this deputation."), frappe.PermissionError)
+
+    from frappe.utils import getdate, today
+    old_to = getdate(row.to_date)
+    new_to = getdate(new_to_date)
+    if new_to <= old_to:
+        frappe.throw(_("New To Date ({0}) must be after current To Date ({1}).").format(new_to, old_to))
+    if new_to < getdate(today()):
+        frappe.throw(_("New To Date cannot be in the past."))
+
+    clean_remarks = str(remarks).strip()
+    row.to_date = new_to
+    row.checker_id = frappe.session.user
+    row.checker_datetime = frappe.utils.now_datetime()
+    ext_note = f"Extended ({old_to} -> {new_to}): {clean_remarks}"
+    row.checker_remarks = f"{row.checker_remarks}\n{ext_note}" if row.checker_remarks else ext_note
+
+    emp_doc.save(ignore_permissions=True)
+    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    return {"status": "success", "message": _("Deputation for {0} extended from {1} to {2}.").format(emp_title, old_to, new_to)}
+
+
+# _get_employee_by_user_id: Helper to find Employee document name from Finacle user ID.
+def _get_employee_by_user_id(user_id):
+    """Finds Frappe Employee doc name mapped to user_id."""
+    if not user_id:
+        return None
+    uid = str(user_id).strip()
+
+    # 1. Direct exact match by user_id or name (e.g. 1293 or 1293@sahayog.com)
+    emp = frappe.db.get_value("Employee", {"user_id": uid}, "name")
+    if emp:
+        return emp
+    emp = frappe.db.get_value("Employee", {"name": uid}, "name")
+    if emp:
+        return emp
+
+    # 2. Extract numeric digits for Finacle user format (e.g. SAH01293 -> 1293)
+    digits = re.sub(r"^[^\d]*0*", "", uid)
+    if digits:
+        emp = frappe.db.get_value("Employee", {"name": digits}, "name")
+        if emp:
+            return emp
+        emp = frappe.db.get_value("Employee", {"user_id": ["like", f"%{digits}@%"]}, "name")
+        if emp:
+            return emp
+
+    return None
+
+
+# _update_finacle_sol: Executes DBA query UPDATE tbaadm.upr SET sol_id = %s WHERE user_id = %s AND sol_id = %s in Finacle.
+def _update_finacle_sol(user_id, target_sol, current_sol=None, action="Update"):
+    """
+    Executes SOL update query in Finacle DB as per DBA recommendation:
+    UPDATE tbaadm.upr SET sol_id = %s WHERE user_id = %s AND sol_id = %s;
+    """
+    if not user_id or not target_sol:
+        return
+
+    from banking_api.banking_api.doctype.database_configuration.database_configuration import get_db_connection
+    # dabase_name = "Finacle Migration"
+    db_config = frappe.db.get_value(
+        "Database Configuration",
+        {"database_name": ["in", ["Finacle", "postgres", "finfadm"]]},
+        "name"
+    ) or frappe.db.get_value("Database Configuration", {}, "name")
+
+    if not db_config:
+        frappe.log_error(f"No Database Configuration found. Skipped {action} for {user_id}", f"Finacle {action} DB Config Missing")
+        return
+
+    conn = None
+    try:
+        conn = get_db_connection(name=db_config, timeout=15)
+        cur = conn.cursor()
+
+        # Resolve finacle user_id (e.g. SAH00150 if given '150@sahayog.com' or '150')
+        fin_uid = str(user_id).strip()
+        if "@" in fin_uid:
+            fin_uid = fin_uid.split("@")[0]
+        digits = re.sub(r"^[^\d]*0*", "", fin_uid)
+        
+        # Find exact user_id from finfadm.urm_upr_coreserver
+        cur.execute(
+            "SELECT user_id FROM finfadm.urm_upr_coreserver WHERE user_id = %s OR user_id LIKE %s OR user_id LIKE %s LIMIT 1;",
+            (fin_uid, f"%{digits}", f"SAH%{digits}")
+        )
+        row = cur.fetchone()
+        if row and row[0]:
+            fin_uid = row[0]
+
+        # deputation / SOL update query on physical base table finfadm.urm_upr_coreserver
+        if current_sol:
+            query = "UPDATE finfadm.urm_upr_coreserver SET sol_id = %s WHERE user_id = %s AND sol_id = %s;"
+            cur.execute(query, (str(target_sol).strip(), fin_uid, str(current_sol).strip()))
+        else:
+            query = "UPDATE finfadm.urm_upr_coreserver SET sol_id = %s WHERE user_id = %s;"
+            cur.execute(query, (str(target_sol).strip(), fin_uid))
+
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        if conn:
+            try:
+                conn.rollback()
+                conn.close()
+            except Exception:
+                pass
+        frappe.log_error(frappe.get_traceback(), f"Finacle {action} failed for {user_id}")
+        frappe.throw(_("Failed to update SOL in Finacle: {0}").format(str(e)))
+
+
+# process_deputation_daily_scheduler: Daily cron to send 3-day advance alerts and auto-revert expired deputations back to base SOL.
+def process_deputation_daily_scheduler():
+    """
+    Daily Cron Scheduler:
+    1. 3-day advance alert for expiring deputations in FinUser Items
+    2. Auto-expire and auto-revert deputations whose to_date has passed
+    """
+    from frappe.utils import add_days, getdate, today
+
+    current_date = getdate(today())
+    reminder_date = add_days(current_date, 3)
+
+    # 1. 3-day advance reminder, fetch all active deputations expiring in 3 days and notify maker/checker via real-time message
+    expiring_items = frappe.db.sql("""
+        SELECT item.name as row_name, item.parent as employee, emp.employee_name, emp.user_id,
+               item.depute_sol_id, item.current_sol_id, item.to_date, item.maker_id, item.checker_id
+        FROM `tabFinUser Items` item
+        JOIN `tabEmployee` emp ON item.parent = emp.name
+        WHERE item.action_type = 'Deputation'
+          AND item.status = 'Active'
+          AND item.to_date = %s
+          AND item.is_reversed = 0
+    """, (reminder_date,), as_dict=True)
+
+    for req in expiring_items:
+        msg = f"Deputation for {req.employee_name or req.user_id} at SOL {req.depute_sol_id} will expire in 3 days ({req.to_date})."
+        recipients = list(filter(None, [req.maker_id, req.checker_id]))
+        for u in recipients:
+            frappe.publish_realtime("msgprint", msg, user=u)
+
+    # 2. Auto-expiry & auto-revert, reversal of expired deputations back to base SOL
+    expired_items = frappe.db.sql("""
+        SELECT item.name as row_name, item.parent as employee, emp.user_id, item.current_sol_id, item.depute_sol_id
+        FROM `tabFinUser Items` item
+        JOIN `tabEmployee` emp ON item.parent = emp.name
+        WHERE item.action_type = 'Deputation'
+          AND item.status = 'Active'
+          AND item.to_date < %s
+          AND item.is_reversed = 0
+    """, (current_date,), as_dict=True)
+
+    for exp in expired_items:
+        try:
+            emp_doc = frappe.get_doc("Employee", exp.employee)
+            row = next((r for r in emp_doc.finuser_items if r.name == exp.row_name), None)
+            if row:
+                row.status = "Expired"
+                row.is_reversed = 1
+                row.reversal_date = frappe.utils.now_datetime()
+                row.remarks = (row.remarks or "") + "\nAuto-expired and reverted by scheduler."
+                _update_finacle_sol(
+                    user_id=exp.user_id or exp.employee,
+                    target_sol=exp.current_sol_id,
+                    current_sol=exp.depute_sol_id,
+                    action="Auto-Reversal"
+                )
+                emp_doc.save(ignore_permissions=True)
+        except Exception as e:
+            frappe.log_error(frappe.get_traceback(), f"Auto-revert failed for employee {exp.employee}")
+
+
+def _fetch_checker_deputation_items(status, allowed_sols):
+    """Fetches Deputation rows for Checker drawer filtered by status and allowed SOL IDs."""
+    extra_cond = " AND IFNULL(item.is_reversed, 0) = 0 " if status == "Active" else ""
+    query = f"""
+        SELECT 
+            item.name as row_name,
+            item.parent as employee,
+            emp.employee_name,
+            emp.user_id,
+            item.status,
+            item.current_sol_id,
+            item.depute_sol_id,
+            cur_br.branch as current_branch_name,
+            dep_br.branch as depute_branch_name,
+            item.from_date,
+            item.to_date,
+            item.remarks,
+            item.maker_id,
+            item.maker_datetime,
+            item.checker_id,
+            item.checker_datetime,
+            item.creation,
+            maker_emp.employee_name as maker_name,
+            maker_emp.name as maker_emp_id,
+            checker_emp.employee_name as checker_name,
+            checker_emp.name as checker_emp_id
+        FROM `tabFinUser Items` item
+        JOIN `tabEmployee` emp ON item.parent = emp.name
+        LEFT JOIN `tabSahayog Branch` cur_br ON cur_br.sol_id = item.current_sol_id
+        LEFT JOIN `tabSahayog Branch` dep_br ON dep_br.sol_id = item.depute_sol_id
+        LEFT JOIN `tabEmployee` maker_emp ON (maker_emp.user_id = item.maker_id OR maker_emp.name = item.maker_id)
+        LEFT JOIN `tabEmployee` checker_emp ON (checker_emp.user_id = item.checker_id OR checker_emp.name = item.checker_id)
+        WHERE item.action_type = 'Deputation'
+          AND item.status = %(status)s
+          {extra_cond}
+    """
+    params = {"status": status}
+    if allowed_sols is not None:
+        if not allowed_sols:
+            return []
+        if status == "Active":
+            query += " AND item.depute_sol_id IN %(sols)s "
+        else:
+            query += " AND (item.current_sol_id IN %(sols)s OR item.depute_sol_id IN %(sols)s) "
+        params["sols"] = tuple(allowed_sols)
+
+    query += " ORDER BY item.creation DESC "
+    return frappe.db.sql(query, params, as_dict=True)
+
+
+# get_pending_approvals: Fetches pending (Checker) & active (Checker/Maker) deputation requests
+@frappe.whitelist()
+def get_pending_approvals():
+    check_access()
+    is_checker = can_approve_requests()
+    is_maker = can_create_deputation()
+    if not (is_checker or is_maker):
+        return {"requests": [], "total": 0, "active_deputations": [], "active_total": 0}
+
+    allowed_sols = get_user_allowed_sol_ids()
+    pending_rows = _fetch_checker_deputation_items("Pending Checker Approval", allowed_sols) if is_checker else []
+    active_rows = _fetch_checker_deputation_items("Active", allowed_sols)
+
+    return {
+        "requests": pending_rows,
+        "total": len(pending_rows),
+        "active_deputations": active_rows,
+        "active_total": len(active_rows)
+    }
+
+
+# get_user_history: Fetches deputation and transaction history for a specific Finacle user
+@frappe.whitelist()
+def get_user_history(user_id=None, employee=None):
+    check_access()
+    if not user_id and not employee:
+        frappe.throw(_("User ID or Employee ID is required."))
+
+    # Resolve Employee using _get_employee_by_user_id (handles Finacle user prefixes like SAH02257 -> 2257)
+    emp_name = employee or _get_employee_by_user_id(user_id)
+    emp_row = frappe.db.get_value("Employee", emp_name, ["name", "employee_name", "user_id"], as_dict=True) if emp_name else None
+
+    if not emp_row:
+        return {"history": [], "total": 0, "user": {"user_id": user_id, "name": user_id}}
+
+    query = """
+        SELECT 
+            item.name as row_name,
+            item.action_type,
+            item.current_sol_id,
+            item.depute_sol_id,
+            cur_br.branch as current_branch_name,
+            dep_br.branch as depute_branch_name,
+            item.from_date,
+            item.to_date,
+            item.status,
+            item.remarks,
+            item.maker_id,
+            item.maker_datetime,
+            item.checker_id,
+            item.checker_datetime,
+            item.checker_remarks,
+            item.is_reversed,
+            item.reversal_date,
+            item.creation,
+            maker_emp.employee_name as maker_name,
+            maker_emp.name as maker_emp_id,
+            checker_emp.employee_name as checker_name,
+            checker_emp.name as checker_emp_id
+        FROM `tabFinUser Items` item
+        LEFT JOIN `tabSahayog Branch` cur_br ON cur_br.sol_id = item.current_sol_id
+        LEFT JOIN `tabSahayog Branch` dep_br ON dep_br.sol_id = item.depute_sol_id
+        LEFT JOIN `tabEmployee` maker_emp ON (maker_emp.user_id = item.maker_id OR maker_emp.name = item.maker_id)
+        LEFT JOIN `tabEmployee` checker_emp ON (checker_emp.user_id = item.checker_id OR checker_emp.name = item.checker_id)
+        WHERE item.parent = %(emp)s
+        ORDER BY item.creation DESC
+    """
+    rows = frappe.db.sql(query, {"emp": emp_row.name}, as_dict=True)
+
+    return {
+        "history": rows,
+        "total": len(rows),
+        "user": {
+            "employee": emp_row.name,
+            "employee_name": emp_row.employee_name,
+            "user_id": emp_row.user_id
+        }
+    }
+
+
+
+
 
