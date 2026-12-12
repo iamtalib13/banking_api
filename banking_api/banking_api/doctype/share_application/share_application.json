@@ -33,11 +33,13 @@
   "district",
   "gender",
   "caste",
+  "caste_code",
   "column_break_ysjv",
   "address",
   "state",
   "scheme_code",
-  "amount"
+  "amount",
+  "customer_sub_type"
  ],
  "fields": [
   {
@@ -242,21 +244,33 @@
    "label": "Entity Type"
   },
   {
+   "fetch_from": "sol_id.district",
    "fieldname": "district",
    "fieldtype": "Data",
    "label": "District"
   },
   {
+   "fetch_from": "sol_id.state",
    "fieldname": "state",
    "fieldtype": "Data",
    "label": "State"
+  },
+  {
+   "fieldname": "caste_code",
+   "fieldtype": "Data",
+   "label": "Caste Code"
+  },
+  {
+   "fieldname": "customer_sub_type",
+   "fieldtype": "Data",
+   "label": "Customer Sub Type"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-12 10:39:24.979989",
+ "modified": "2026-12-12 11:35:01.642900",
  "modified_by": "Administrator",
  "module": "Banking Api",
  "name": "Share Application",
