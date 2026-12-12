@@ -904,6 +904,13 @@ def download_share_application_report(report_type):
         # "last_retry_attempted",
         # "owner",
         # "creation",
+        "gender",
+        "caste",
+        "caste_code",
+        "customer_sub_type",
+        "entity_type",
+        "district",
+        "state",
         "address",
     ]
 
@@ -930,6 +937,13 @@ def download_share_application_report(report_type):
         # "owner",
         # "creation",
         "address",
+        "gender",
+        "caste",
+        "caste_code",
+        "customer_sub_type",
+        "entity_type",
+        "district",
+        "state",
         "insufficient_balance",
         "account_closed",
         "account_frozen",
@@ -979,6 +993,13 @@ def download_share_application_report(report_type):
         # "owner": "Owner",
         # "creation": "Created On",
         "address": "Address",
+        "gender": "Gender",
+        "caste": "Caste",
+        "caste_code": "Caste Code",
+        "customer_sub_type": "Customer Sub Type",
+        "entity_type": "Entity Type",
+        "district": "District",
+        "state": "State",
     }
 
     docstatus_map = {

@@ -26,16 +26,20 @@
   "last_retry_attempted",
   "customer_details_section",
   "customer_name",
+  "entity_type",
   "scheme_type",
   "transaction_amount",
   "branch",
+  "district",
+  "gender",
+  "caste",
+  "caste_code",
   "column_break_ysjv",
   "address",
+  "state",
   "scheme_code",
   "amount",
-  "loan_accounts_section",
-  "column_break_zaqf",
-  "loan_accounts"
+  "customer_sub_type"
  ],
  "fields": [
   {
@@ -225,28 +229,55 @@
    "label": "Branch"
   },
   {
-   "fieldname": "loan_accounts_section",
-   "fieldtype": "Section Break",
-   "label": "Loan Accounts & Share Expiry"
+   "fieldname": "gender",
+   "fieldtype": "Data",
+   "label": "Gender",
+   "search_index": 1
   },
   {
-   "allow_on_submit": 1,
-   "fieldname": "loan_accounts",
-   "fieldtype": "Table",
-   "label": "Loan Accounts",
-   "options": "Share Loan Account"
+   "fieldname": "caste",
+   "fieldtype": "Data",
+   "label": "Caste",
+   "search_index": 1
   },
   {
-   "allow_on_submit": 1,
-   "fieldname": "column_break_zaqf",
-   "fieldtype": "Column Break"
+   "fieldname": "entity_type",
+   "fieldtype": "Data",
+   "label": "Entity Type",
+   "search_index": 1
+  },
+  {
+   "fetch_from": "sol_id.district",
+   "fieldname": "district",
+   "fieldtype": "Data",
+   "label": "District",
+   "search_index": 1
+  },
+  {
+   "fetch_from": "sol_id.state",
+   "fieldname": "state",
+   "fieldtype": "Data",
+   "label": "State",
+   "search_index": 1
+  },
+  {
+   "fieldname": "caste_code",
+   "fieldtype": "Data",
+   "label": "Caste Code",
+   "search_index": 1
+  },
+  {
+   "fieldname": "customer_sub_type",
+   "fieldtype": "Data",
+   "label": "Customer Sub Type",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-26 15:46:02.677964",
+ "modified": "2026-12-12 11:37:49.027073",
  "modified_by": "Administrator",
  "module": "Banking Api",
  "name": "Share Application",
