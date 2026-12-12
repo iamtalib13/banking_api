@@ -49,14 +49,152 @@ def cint_safe(value, default=0):
     except Exception:
         return default
 
+# query commented on 12th December 2026 to add entity type, caste, gender in new updated query added below. The old query is kept for reference and can be removed later if not needed.
+# def get_share_application_query():
+#     return """
+#         SELECT *
+#         FROM (
+#             SELECT 
+#                 g.cif_id AS cif_id,
+#                 a.relationshipopeningdate AS cif_opening_date,
+#                 g.foracid AS account_no,
+#                 g.acct_opn_date AS acct_opn_date,
+#                 g.sol_id AS sol_id,
+#                 s.sol_desc AS sol_desc,
+#                 g.acct_name AS acct_name,
+#                 g.clr_bal_amt AS clr_bal_amt,
+#                 g.schm_code AS schm_code,
+#                 g2.schm_desc AS schm_desc,
+#                 g.frez_code AS frez_code,
+#                 g.schm_type AS schm_type,
+#                 g.acct_cls_date AS acct_cls_date,
+#                 g.acct_cls_flg AS acct_cls_flg,
+#                 adr.name AS customer_name,
+#                 adr.address_line1 AS address_line1,
+#                 adr.address_line2 AS address_line2,
+#                 concat_ws(', ', adr.address_line1, adr.address_line2) AS address,
+#                 CASE
+#                     WHEN cif_htd.cif_id IS NOT NULL THEN 'DEDUCTED'
+#                     ELSE 'NOT DEDUCTED'
+#                 END AS remark,
+#                 CASE
+#                     WHEN g.clr_bal_amt >= 20 THEN 'SUFFICIENT BALANCE'
+#                     ELSE 'INSUFFICIENT BALANCE'
+#                 END AS balance_status,
+#                 CASE
+#                     WHEN acc_htd.acid IS NOT NULL THEN 'YES'
+#                     ELSE NULL
+#                 END AS share_fund_status,
+#                 ROW_NUMBER() OVER (
+#                     PARTITION BY g.cif_id
+#                     ORDER BY CASE g.schm_code
+#                         WHEN '1001' THEN 1
+#                         WHEN '1002' THEN 2
+#                         WHEN '1003' THEN 3
+#                         WHEN '1004' THEN 4
+#                         WHEN '1005' THEN 5
+#                         WHEN '1006' THEN 6
+#                         WHEN '1008' THEN 7
+#                         WHEN '1010' THEN 8
+#                         WHEN '1009' THEN 9
+#                         WHEN '1011' THEN 10
+#                         WHEN '1012' THEN 11
+#                         WHEN '1013' THEN 12
+#                         WHEN '1101' THEN 13
+#                         WHEN '1102' THEN 14
+#                         WHEN '1103' THEN 15
+#                         WHEN '1104' THEN 16
+#                         WHEN '1105' THEN 17
+#                         WHEN '1117' THEN 18
+#                         ELSE 999
+#                     END,
+#                     g.foracid
+#                 ) AS rn
+#             FROM tbaadm.gam g
+#             JOIN tbaadm.sol s ON g.sol_id = s.sol_id
+#             JOIN tbaadm.gsp g2 ON g.schm_code = g2.schm_code
+
+#             LEFT JOIN LATERAL (
+#                 SELECT orgkey, relationshipopeningdate
+#                 FROM crmuser.accounts a
+#                 WHERE a.orgkey = g.cif_id
+#                     AND a.relationshipopeningdate <= CURRENT_DATE
+#                 ORDER BY a.relationshipopeningdate DESC
+#                 LIMIT 1
+#             ) a ON TRUE
+
+#             LEFT JOIN LATERAL (
+#                 SELECT
+#                     adr.orgkey,
+#                     adr.name,
+#                     adr.address_line1,
+#                     adr.address_line2
+#                 FROM crmuser.address adr
+#                 WHERE adr.orgkey = g.cif_id
+#                 ORDER BY adr.name NULLS LAST
+#                 LIMIT 1
+#             ) adr ON TRUE
+
+#             LEFT JOIN (
+#                 SELECT DISTINCT g.cif_id
+#                 FROM tbaadm.htd h
+#                 JOIN tbaadm.gam g ON h.acid = g.acid
+#                 WHERE h.tran_particular = 'SHARE FUND DEBITED'
+#                 AND h.part_tran_type = 'D'
+#                 AND g.cif_id IN (
+#                     SELECT DISTINCT g2.cif_id
+#                     FROM tbaadm.gam g2
+#                     WHERE g2.schm_code IN (
+#                         '1001','1002','1003','1004','1005','1006','1008','1010',
+#                         '1009','1011','1012','1013','1101','1102','1103','1104',
+#                         '1105','1117'
+#                     )
+#                     AND g2.entity_cre_flg = 'Y'
+#                     AND g2.del_flg = 'N'
+#                     AND g2.acct_cls_flg = 'N'
+#                 )
+#             ) cif_htd ON g.cif_id = cif_htd.cif_id
+
+#             LEFT JOIN (
+#                 SELECT DISTINCT h.acid
+#                 FROM tbaadm.htd h
+#                 WHERE h.tran_particular = 'SHARE FUND DEBITED'
+#                 AND h.part_tran_type = 'D'
+#             ) acc_htd ON g.acid = acc_htd.acid
+
+#             WHERE g.schm_code IN (
+#                 '1001','1002','1003','1004','1005','1006','1008','1010',
+#                 '1009','1011','1012','1013','1101','1102','1103','1104',
+#                 '1105','1117'
+#             )
+#             AND g.entity_cre_flg = 'Y'
+#             AND g.del_flg = 'N'
+#             AND g.acct_cls_flg = 'N'
+#             AND cif_htd.cif_id IS NULL
+#             AND a.relationshipopeningdate IS NOT NULL
+#         ) AS final_data
+#         WHERE rn = 1;
+#     """
+
 
 def get_share_application_query():
     return """
-        SELECT *
+WITH caste_master AS (
+    SELECT
+        TRIM(c.value) AS caste_code,
+        MAX(TRIM(cl.localetext)) AS caste_name
+    FROM crmuser.categories c
+    JOIN crmuser.category_lang cl
+        ON c.categoryid = cl.categoryid
+    WHERE c.categorytype = 'CASTECODE'
+      AND c.value IS NOT NULL
+    GROUP BY TRIM(c.value)
+)
+SELECT *
         FROM (
-            SELECT 
+            SELECT
                 g.cif_id AS cif_id,
-                a.relationshipopeningdate AS cif_opening_date,
+                a.cif_open_date AS cif_opening_date,
                 g.foracid AS account_no,
                 g.acct_opn_date AS acct_opn_date,
                 g.sol_id AS sol_id,
@@ -73,6 +211,18 @@ def get_share_application_query():
                 adr.address_line1 AS address_line1,
                 adr.address_line2 AS address_line2,
                 concat_ws(', ', adr.address_line1, adr.address_line2) AS address,
+                a.entity_type AS "Entity Type",
+                a.cust_sub_type AS "Customer Sub-Type",
+                a.gender AS "Gender",
+                CASE
+                    WHEN cm.caste_name IS NOT NULL THEN cm.caste_name
+                    WHEN UPPER(rc.raw_caste_code) IN ('GENERAL', 'GEN') THEN 'GENERAL'
+                    WHEN UPPER(rc.raw_caste_code) IN ('OBC', 'ST', 'SC', 'SC/ST') THEN UPPER(rc.raw_caste_code)
+                    WHEN UPPER(rc.raw_caste_code) IN ('OTH', 'OTHER') THEN 'OTHER'
+                    WHEN rc.raw_caste_code IS NOT NULL THEN 'Unmapped Code (' || rc.raw_caste_code || ')'
+                    ELSE NULL
+                END AS "Caste",
+                rc.raw_caste_code AS "Caste Code",
                 CASE
                     WHEN cif_htd.cif_id IS NOT NULL THEN 'DEDUCTED'
                     ELSE 'NOT DEDUCTED'
@@ -113,16 +263,52 @@ def get_share_application_query():
             FROM tbaadm.gam g
             JOIN tbaadm.sol s ON g.sol_id = s.sol_id
             JOIN tbaadm.gsp g2 ON g.schm_code = g2.schm_code
-
+            -- Retail (crmuser.accounts) + Corporate (crmuser.corporate) dono cover honge
             LEFT JOIN LATERAL (
-                SELECT orgkey, relationshipopeningdate
-                FROM crmuser.accounts a
-                WHERE a.orgkey = g.cif_id
-                    AND a.relationshipopeningdate <= CURRENT_DATE
-                ORDER BY a.relationshipopeningdate DESC
+                SELECT * FROM (
+                    SELECT
+                        a.orgkey AS cif_key,
+                        a.accountid,
+                        a.relationshipopeningdate AS cif_open_date,
+                        'Retail'::varchar AS entity_type,
+                        COALESCE(NULLIF(TRIM(a.cust_type), ''), NULLIF(TRIM(a.cust_type_code), ''), NULLIF(TRIM(a.persontype), '')) AS cust_sub_type,
+                        a.gender,
+                        a.cust_community,
+                        1 AS src_prio
+                    FROM crmuser.accounts a
+                    WHERE a.orgkey = g.cif_id
+                      AND a.relationshipopeningdate <= CURRENT_DATE
+                    UNION ALL
+                    SELECT
+                        corp.corp_key AS cif_key,
+                        NULL::numeric AS accountid,
+                        COALESCE(corp.relationship_startdate, corp.bodatecreated) AS cif_open_date,
+                        COALESCE(NULLIF(TRIM(corp.entity_type), ''), 'Corporate') AS entity_type,
+                        COALESCE(NULLIF(TRIM(corp.legalentity_type), ''), NULLIF(TRIM(corp.cust_type_desc), ''), NULLIF(TRIM(corp.cust_type_code), '')) AS cust_sub_type,
+                        NULL::varchar AS gender,
+                        NULL::varchar AS cust_community,
+                        2 AS src_prio
+                    FROM crmuser.corporate corp
+                    WHERE corp.corp_key = g.cif_id
+                      AND COALESCE(corp.relationship_startdate, corp.bodatecreated) <= CURRENT_DATE
+                ) sub
+                ORDER BY sub.src_prio ASC, sub.cif_open_date DESC
                 LIMIT 1
             ) a ON TRUE
-
+            LEFT JOIN LATERAL (
+                SELECT d.custcaste
+                FROM crmuser.demographic d
+                WHERE d.accountid = a.accountid
+                LIMIT 1
+            ) dem ON TRUE
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(
+                    NULLIF(NULLIF(TRIM(dem.custcaste), ''), '.'),
+                    NULLIF(NULLIF(TRIM(a.cust_community), ''), '.')
+                ) AS raw_caste_code
+            ) rc
+            LEFT JOIN caste_master cm
+                ON rc.raw_caste_code = cm.caste_code
             LEFT JOIN LATERAL (
                 SELECT
                     adr.orgkey,
@@ -134,7 +320,6 @@ def get_share_application_query():
                 ORDER BY adr.name NULLS LAST
                 LIMIT 1
             ) adr ON TRUE
-
             LEFT JOIN (
                 SELECT DISTINCT g.cif_id
                 FROM tbaadm.htd h
@@ -154,14 +339,12 @@ def get_share_application_query():
                     AND g2.acct_cls_flg = 'N'
                 )
             ) cif_htd ON g.cif_id = cif_htd.cif_id
-
             LEFT JOIN (
                 SELECT DISTINCT h.acid
                 FROM tbaadm.htd h
                 WHERE h.tran_particular = 'SHARE FUND DEBITED'
                 AND h.part_tran_type = 'D'
             ) acc_htd ON g.acid = acc_htd.acid
-
             WHERE g.schm_code IN (
                 '1001','1002','1003','1004','1005','1006','1008','1010',
                 '1009','1011','1012','1013','1101','1102','1103','1104',
@@ -171,7 +354,7 @@ def get_share_application_query():
             AND g.del_flg = 'N'
             AND g.acct_cls_flg = 'N'
             AND cif_htd.cif_id IS NULL
-            AND a.relationshipopeningdate IS NOT NULL
+            AND a.cif_open_date IS NOT NULL
         ) AS final_data
         WHERE rn = 1;
     """
