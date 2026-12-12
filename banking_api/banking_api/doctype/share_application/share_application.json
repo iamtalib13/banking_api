@@ -26,16 +26,18 @@
   "last_retry_attempted",
   "customer_details_section",
   "customer_name",
+  "entity_type",
   "scheme_type",
   "transaction_amount",
   "branch",
+  "district",
+  "gender",
+  "caste",
   "column_break_ysjv",
   "address",
+  "state",
   "scheme_code",
-  "amount",
-  "loan_accounts_section",
-  "column_break_zaqf",
-  "loan_accounts"
+  "amount"
  ],
  "fields": [
   {
@@ -225,28 +227,36 @@
    "label": "Branch"
   },
   {
-   "fieldname": "loan_accounts_section",
-   "fieldtype": "Section Break",
-   "label": "Loan Accounts & Share Expiry"
+   "fieldname": "gender",
+   "fieldtype": "Data",
+   "label": "Gender"
   },
   {
-   "allow_on_submit": 1,
-   "fieldname": "loan_accounts",
-   "fieldtype": "Table",
-   "label": "Loan Accounts",
-   "options": "Share Loan Account"
+   "fieldname": "caste",
+   "fieldtype": "Data",
+   "label": "Caste"
   },
   {
-   "allow_on_submit": 1,
-   "fieldname": "column_break_zaqf",
-   "fieldtype": "Column Break"
+   "fieldname": "entity_type",
+   "fieldtype": "Data",
+   "label": "Entity Type"
+  },
+  {
+   "fieldname": "district",
+   "fieldtype": "Data",
+   "label": "District"
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Data",
+   "label": "State"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-26 15:46:02.677964",
+ "modified": "2026-12-12 10:39:24.979989",
  "modified_by": "Administrator",
  "module": "Banking Api",
  "name": "Share Application",
