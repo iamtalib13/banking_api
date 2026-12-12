@@ -836,14 +836,14 @@ def run_share_application_sync():
                     elif raw_gender.upper() == "F":
                         doc.gender = "Female"
                     elif not raw_gender:
-                        doc.gender = None
+                        doc.gender = "Null"
                     else:
                         doc.gender = raw_gender
 
-                    doc.entity_type = (row.get("Entity Type") or "").strip() or None
-                    doc.caste = (row.get("Caste") or "").strip() or None
-                    doc.caste_code = (row.get("Caste Code") or "").strip() or None
-                    doc.customer_sub_type = (row.get("Customer Sub-Type") or "").strip() or None
+                    doc.entity_type = (row.get("Entity Type") or "").strip() or "Null"
+                    doc.caste = (row.get("Caste") or "").strip() or "Null"
+                    doc.caste_code = (row.get("Caste Code") or "").strip() or "Null"
+                    doc.customer_sub_type = (row.get("Customer Sub-Type") or "").strip() or "Null"
 
                     doc.insert(ignore_permissions=True)
                     frappe.db.commit()
