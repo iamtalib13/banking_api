@@ -830,6 +830,21 @@ def run_share_application_sync():
                     doc.scheme_type = row.get("schm_type") or ""
                     doc.account_opening_date = row.get("acct_opn_date")
 
+                    raw_gender = (row.get("Gender") or "").strip()
+                    if raw_gender.upper() == "M":
+                        doc.gender = "Male"
+                    elif raw_gender.upper() == "F":
+                        doc.gender = "Female"
+                    elif not raw_gender:
+                        doc.gender = None
+                    else:
+                        doc.gender = raw_gender
+
+                    doc.entity_type = (row.get("Entity Type") or "").strip() or None
+                    doc.caste = (row.get("Caste") or "").strip() or None
+                    doc.caste_code = (row.get("Caste Code") or "").strip() or None
+                    doc.customer_sub_type = (row.get("Customer Sub-Type") or "").strip() or None
+
                     doc.insert(ignore_permissions=True)
                     frappe.db.commit()
 
