@@ -3029,7 +3029,7 @@ function getAvatarStyleFromPalette(palette, idx) {
 }
 
 function getRemainingReverseDaysBadgeHtml(item, isDep, isActive) {
-  if (!isDep || !item.to_date) return "";
+  if ((!isDep && !item.to_date) || !item.to_date) return "";
   const parts = String(item.to_date).slice(0, 10).split("-").map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return "";
   const revDate = new Date(parts[0], parts[1] - 1, parts[2] + 1);
@@ -3163,13 +3163,30 @@ function getAutoReverseDateText(toDateStr) {
 }
 
 function getAutoReverseNoteHtml(item, isDep) {
-  if (!isDep || !item.to_date) return "";
+  if ((!isDep && !item.to_date) || !item.to_date) return "";
   const revDate = getAutoReverseDateText(item.to_date);
   if (!revDate) return "";
+  const actionType = item.action_type || "Deputation";
+  const isCombined = actionType === "Deputation & Role Update";
+  const isRoleOnly = !isDep && actionType !== "Deputation";
   const baseBranch = item.current_branch_name
     ? `${item.current_branch_name} - SOL ${item.current_sol_id || "N/A"}`
     : `SOL ${item.current_sol_id || "N/A"}`;
-  return `<div style="font-size:11.5px;color:#dc2626;font-weight:500;margin-top:4px;line-height:1.4;">On date <b>${escapeHtml(revDate)} 12:00 AM</b>, this record will be auto-reversed to base branch (${escapeHtml(baseBranch)}).</div>`;
+  const targetText = isRoleOnly
+    ? "original Role/Work Class"
+    : (isCombined ? `base branch (${escapeHtml(baseBranch)}) & original Role/Work Class` : `base branch (${escapeHtml(baseBranch)})`);
+  return `<div style="font-size:11.5px;color:#dc2626;font-weight:500;margin-top:4px;line-height:1.4;">On date <b>${escapeHtml(revDate)} 12:00 AM</b>, this record will be auto-reversed to ${targetText}.</div>`;
+}
+
+function getActiveAutoReverseLineHtml(item, isActive) {
+  if (!isActive || !item || !item.to_date) return "";
+  const revDate = getAutoReverseDateText(item.to_date);
+  if (!revDate) return "";
+  const actionType = item.action_type || "Deputation";
+  const isCombined = actionType === "Deputation & Role Update";
+  const isDep = actionType === "Deputation" || isCombined;
+  const target = isCombined ? "Base SOL & Role" : (isDep ? `SOL ${item.current_sol_id || "N/A"}` : "Original Role");
+  return `<div style="font-size:11px;color:#b45309;font-weight:600;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="Auto-reverses on ${escapeHtml(revDate)} 12:00 AM to ${escapeHtml(target)}">Auto-reverses on ${escapeHtml(revDate)}, 12:00 AM → ${escapeHtml(target)}</div>`;
 }
 
 function isMakerPendingEditable(item, isActive) {
@@ -3233,24 +3250,27 @@ function renderPendingList() {
     const curBranch = item.current_branch_name ? `${item.current_branch_name} (${item.current_sol_id})` : (item.current_sol_id || "N/A");
     const depBranch = item.depute_branch_name ? `${item.depute_branch_name} (${item.depute_sol_id})` : (item.depute_sol_id || "N/A");
     const roleLine = roleInfo.hasChange
-      ? `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#374151;font-weight:600;"><span style="flex-shrink:0;">Role:</span>${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, "width:fit-content;max-width:calc(100% - 42px);min-width:min(155px,calc(100% - 42px));margin-top:0;", "sm")}</div>`
+      ? `<div style="display:flex;align-items:center;font-size:12px;color:#374151;font-weight:600;">${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, "width:fit-content;max-width:100%;min-width:min(155px,100%);margin-top:0;", "sm")}</div>`
       : (roleInfo.label
-        ? `<div style="font-size:12px;color:#374151;font-weight:600;">Role: <span>${escapeHtml(roleInfo.label)}</span></div>`
+        ? `<div style="font-size:12px;color:#374151;font-weight:600;">${escapeHtml(roleInfo.label)}</div>`
         : "");
     const remDaysBadge = getRemainingReverseDaysBadgeHtml(item, isDeputation, isActiveTab);
-    const bodyDetails = isDeputation
-      ? `<div>${isActiveTab ? "Base SOL" : "Current SOL"}: <b>${escapeHtml(curBranch)}</b></div>
-         <div>Depute SOL: <b style="color:var(--acc);">${escapeHtml(depBranch)}</b></div>
-         <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--line);padding-top:6px;margin-top:2px;">
+    const dateDetails = (isDeputation || (item.from_date && item.to_date))
+      ? `<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12px;margin-top:2px;">
            <div>From: <span style="color:#374151;font-weight:600;">${escapeHtml(formatDate(item.from_date))}</span></div>
            <div>To: <span style="color:#374151;font-weight:600;">${escapeHtml(formatDate(item.to_date))}</span>${remDaysBadge}</div>
          </div>`
+      : "";
+    const bodyDetails = isDeputation
+      ? `<div>${isActiveTab ? "Base SOL" : "Current SOL"}: <b>${escapeHtml(curBranch)}</b></div>
+         <div>Depute SOL: <b style="color:var(--acc);">${escapeHtml(depBranch)}</b></div>`
       : `<div>Branch / SOL: <b>${escapeHtml(curBranch)}</b></div>`;
     const isMakerEditable = isMakerPendingEditable(item, isActiveTab);
     const actionsHtml = isMakerEditable ? "" : getCheckerActionButtons(item, isActiveTab, "drawer");
     const prettyModHtml = getPrettyModifiedBadgeHtml(item);
     const cardClickAttrs = isMakerEditable ? ` onclick="editPendingItem('${escapeHtml(item.employee)}','${escapeHtml(item.row_name)}')" title="Click to edit or delete request"` : "";
     const actorLinesHtml = buildActorLinesHtml(item, isActiveTab, "drawer");
+    const autoRevLineHtml = getActiveAutoReverseLineHtml(item, isActiveTab);
 
     return `
     <div class="u${isMakerEditable ? " clickable" : ""}" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 14px;"${cardClickAttrs}>
@@ -3261,10 +3281,12 @@ function renderPendingList() {
         </div>
         ${buildRequestBadgeHtml(actionType, isActiveTab, "drawer")}
       </div>
+      ${dateDetails}
       ${roleLine}
       <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;background:var(--bg);padding:10px 12px;border-radius:8px;border:1px solid var(--line);">
         ${bodyDetails}
       </div>
+      ${autoRevLineHtml}
       ${item.remarks ? `<div style="font-size:12px;color:var(--mute);white-space:pre-line;">Remarks: ${escapeHtml(item.remarks)}</div>` : ''}
       ${(actorLinesHtml || prettyModHtml) ? `<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;">${actorLinesHtml || '<span></span>'}${prettyModHtml}</div>` : ''}
       ${actionsHtml ? `<div style="display:flex;gap:8px;margin-top:4px;justify-content:flex-end;">${actionsHtml}</div>` : ''}
@@ -3419,8 +3441,9 @@ function openCheckerActionModal(action, employee, rowName) {
   const actionType = item.action_type || "Deputation";
   const isDeputation = actionType === "Deputation" || actionType === "Deputation & Role Update";
   const isCombined = actionType === "Deputation & Role Update";
-  if ((action === "approve" || action === "reject" || action === "delete") && actionType !== "Deputation") {
-    title.textContent = action === "approve" ? `Approve ${actionType}` : (action === "reject" ? `Reject ${actionType}` : `Delete ${actionType}`);
+  if (actionType !== "Deputation") {
+    const titleVerb = { approve: "Approve", reject: "Reject", delete: "Delete", reverse: "Reverse Active", extend: "Extend Active" }[action];
+    if (titleVerb) title.textContent = `${titleVerb} ${actionType}`;
   }
 
   const empName = item.employee ? `(${item.employee}) ${item.employee_name || ''}` : (item.employee_name || item.user_id || employee);
@@ -3428,24 +3451,31 @@ function openCheckerActionModal(action, employee, rowName) {
   const depSol = item.depute_branch_name ? `${item.depute_branch_name} (${item.depute_sol_id})` : (item.depute_sol_id || 'N/A');
   const roleInfo = resolveItemRole(item);
   const roleDiffLine = roleInfo.hasChange
-    ? `<div><b>Role:</b> ${escapeHtml(roleInfo.oldRole)} ➔ <span style="color:var(--acc);font-weight:700;">${escapeHtml(roleInfo.newRole)}</span></div>`
+    ? (action === "reverse"
+        ? `<div><b>Role:</b> ${escapeHtml(roleInfo.newRole)} ➔ <b>Restore:</b> <span style="color:#b45309;font-weight:700;">${escapeHtml(roleInfo.oldRole)}</span></div>`
+        : `<div><b>Role:</b> ${escapeHtml(roleInfo.oldRole)} ➔ <span style="color:var(--acc);font-weight:700;">${escapeHtml(roleInfo.newRole)}</span></div>`)
     : (roleInfo.label ? `<div><b>Role:</b> ${escapeHtml(roleInfo.label)}</div>` : "");
   const routeLine = isDeputation
     ? (action === "reverse"
         ? `<div><b>Depute:</b> ${escapeHtml(depSol)} ➔ <b>Restore Base:</b> <span style="color:#b45309;font-weight:700;">${escapeHtml(curSol)}</span></div>${roleDiffLine}`
         : `<div><b>From:</b> ${escapeHtml(curSol)} ➔ <b>To:</b> <span style="color:var(--acc);font-weight:700;">${escapeHtml(depSol)}</span></div>${roleDiffLine}`)
     : `<div><b>Branch:</b> ${escapeHtml(curSol)}</div>${roleDiffLine}`;
-  const durationLine = isDeputation
+  const durationLine = (isDeputation || item.to_date)
     ? `<div><b>Duration:</b> ${escapeHtml(formatDate(item.from_date))} to ${escapeHtml(formatDate(item.to_date))}</div>`
     : '';
-  const noteHtml = (action === "approve" && isCombined)
-    ? '<div style="margin-top:6px;font-size:11.5px;color:#15803d;font-weight:600;">Finacle SOL ID and Role details will be updated immediately upon confirmation.</div>'
-    : ((action === "approve" && !isDeputation)
-      ? '<div style="margin-top:6px;font-size:11.5px;color:#15803d;font-weight:600;">Finacle Role details will be updated immediately upon confirmation.</div>'
-      : cfg.note);
+  let noteHtml = cfg.note;
+  if (action === "approve" && isCombined) {
+    noteHtml = '<div style="margin-top:6px;font-size:11.5px;color:#15803d;font-weight:600;">Finacle SOL ID and Role/Work Class details will be updated immediately upon confirmation.</div>';
+  } else if (action === "approve" && !isDeputation) {
+    noteHtml = '<div style="margin-top:6px;font-size:11.5px;color:#15803d;font-weight:600;">Finacle Role/Work Class details will be updated immediately upon confirmation.</div>';
+  } else if (action === "reverse" && isCombined) {
+    noteHtml = '<div style="margin-top:6px;font-size:11.5px;color:#b45309;font-weight:600;">Finacle SOL ID and original Role/Work Class will be restored immediately upon confirmation.</div>';
+  } else if (action === "reverse" && !isDeputation) {
+    noteHtml = '<div style="margin-top:6px;font-size:11.5px;color:#b45309;font-weight:600;">Original Finacle Role/Work Class will be restored immediately upon confirmation.</div>';
+  }
 
-  const autoRevNote = (isDeputation && action !== "reverse")
-    ? getAutoReverseNoteHtml(item, true)
+  const autoRevNote = ((isDeputation || item.to_date) && action !== "reverse")
+    ? getAutoReverseNoteHtml(item, isDeputation)
     : "";
 
   summary.innerHTML = `
@@ -3460,7 +3490,7 @@ function openCheckerActionModal(action, employee, rowName) {
     newToInput.oninput = () => {
       const box = $("cam-auto-rev-note");
       if (!box) return;
-      box.innerHTML = getAutoReverseNoteHtml({ ...item, to_date: newToInput.value || item.to_date }, true);
+      box.innerHTML = getAutoReverseNoteHtml({ ...item, to_date: newToInput.value || item.to_date }, isDeputation);
     };
   }
 
@@ -3512,7 +3542,12 @@ if ($("cam-confirm-btn")) {
       const result = data.message || {};
 
       if (res.ok && result.status === "success") {
+        const actionItem = pendingCheckerAction.item || {};
         closeCheckerActionModal();
+        // Sync ALL_USERS and main table row immediately after approve/reverse
+        if (action === "approve" || action === "reverse") {
+          syncAllUsersAfterCheckerAction(action, actionItem);
+        }
         // Invalidate cached branch users so deputed/updated users reflect immediately
         Object.keys(USERS_CACHE).forEach(k => delete USERS_CACHE[k]);
         if (ov && ov.classList.contains("on") && cur) {
@@ -3532,6 +3567,56 @@ if ($("cam-confirm-btn")) {
       btn.textContent = cfg.btnText;
     }
   };
+}
+
+function syncAllUsersAfterCheckerAction(action, item) {
+  if (!item || typeof ALL_USERS === "undefined") return;
+  const targetUid = String(item.user_id || item.employee || "").trim();
+  const targetDigits = targetUid.split("@")[0].replace(/^[^\d]*0*/, "");
+  if (!targetUid && !targetDigits) return;
+
+  const isDep = item.action_type === "Deputation" || item.action_type === "Deputation & Role Update";
+  const hasRoleChange = item.action_type !== "Deputation";
+  const nextSol = isDep ? (action === "reverse" ? item.current_sol_id : item.depute_sol_id) : null;
+  const nextBranch = isDep ? (action === "reverse" ? item.current_branch_name : item.depute_branch_name) : null;
+  const nextRole = hasRoleChange ? (action === "reverse" ? item.old_role_id : item.new_role_id) : null;
+  const nextWc = hasRoleChange ? (action === "reverse" ? item.old_work_class : item.new_work_class) : null;
+  const branchObj = nextSol && Array.isArray(BRANCHES) ? BRANCHES.find(b => String(b.code) === String(nextSol)) : null;
+
+  const matchUser = (uid) => {
+    const clean = String(uid || "").trim();
+    if (!clean) return false;
+    if (clean.toUpperCase() === targetUid.toUpperCase()) return true;
+    const d = clean.split("@")[0].replace(/^[^\d]*0*/, "");
+    return Boolean(targetDigits && d && d === targetDigits);
+  };
+
+  ALL_USERS.forEach(u => {
+    if (!matchUser(u.user_id) && !matchUser(u.emp_id)) return;
+    if (nextSol) u.sol_id = nextSol;
+    if (nextBranch) u.branch_name = nextBranch;
+    else if (branchObj && branchObj.name) u.branch_name = branchObj.name;
+    if (branchObj && branchObj.zone) u.zone = branchObj.zone;
+    if (nextRole) u.role_id = nextRole;
+    if (nextWc) u.work_class = nextWc;
+
+    document.querySelectorAll("#tbl-body tr.user-row").forEach(tr => {
+      if (tr.dataset.uid !== String(u.user_id || "")) return;
+      tr.dataset.role = u.role_id || "";
+      tr.dataset.workclass = u.work_class || "N/A";
+      tr.dataset.zone = u.zone || "";
+      tr.dataset.s = (String(u.user_id||"")+" "+String(u.emp_id||"")+" "+String(u.name||"")+" "+String(u.designation||"")+" "+String(u.work_class||"")+" "+String(u.sol_id||"")+" "+String(u.branch_name||"")+" "+String(u.role_id||"")).toLowerCase();
+      const cells = tr.querySelectorAll("td");
+      if (cells[3]) cells[3].textContent = u.work_class || "N/A";
+      const solEl = tr.querySelector(".tbl-sol");
+      if (solEl) solEl.textContent = u.sol_id || "N/A";
+      if (cells[5]) cells[5].textContent = u.branch_name || "N/A";
+      const zoneEl = tr.querySelector(".tbl-zone");
+      if (zoneEl) zoneEl.textContent = u.zone || "N/A";
+      const roleEl = tr.querySelector(".tbl-role");
+      if (roleEl) roleEl.textContent = u.role_id || "Finacle User";
+    });
+  });
 }
 
 function approvePendingItem(employee, rowName) {
@@ -3850,13 +3935,13 @@ addEventListener("keydown", e => {
         ? buildFlowTrackerHtml(curSol, depSol, "flex:1;min-width:0;margin-top:0;")
         : "";
       const remDaysBadge = getRemainingReverseDaysBadgeHtml(item, isDep, isActive);
-      const topDateLine = isDep
+      const topDateLine = (isDep || (item.from_date && item.to_date))
         ? `<div class="m-row-meta" style="margin-top:3px;"><span class="m-meta-item" style="font-weight:600;color:#374151;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>${escapeHtml(formatShortDate(item.from_date))} → ${escapeHtml(formatShortDate(item.to_date))}${remDaysBadge}</span></div>`
         : "";
       const prettyModHtml = getPrettyModifiedBadgeHtml(item);
       const showPrettyOnRole = !isDep && roleInfo.hasChange;
       const roleLine = roleInfo.hasChange
-        ? `<div style="display:flex;align-items:center;gap:8px;margin-top:4px;"><span style="font-size:11.5px;color:#374151;font-weight:600;flex-shrink:0;">Role:</span>${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, "width:fit-content;max-width:calc(100% - 96px);min-width:min(145px,calc(100% - 96px));margin-top:0;", "sm")}${showPrettyOnRole ? prettyModHtml : ""}</div>`
+        ? `<div style="display:flex;align-items:center;gap:8px;margin-top:4px;">${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, "width:fit-content;max-width:calc(100% - 56px);min-width:min(145px,calc(100% - 56px));margin-top:0;", "sm")}${showPrettyOnRole ? prettyModHtml : ""}</div>`
         : (roleInfo.label
           ? `<div class="m-row-meta" style="margin-top:3px;"><span class="m-meta-item" style="font-weight:600;color:#374151;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>${escapeHtml(roleInfo.label)}</span></div>`
           : "");
@@ -3865,6 +3950,7 @@ addEventListener("keydown", e => {
       const isMakerEditable = isMakerPendingEditable(item, isActive);
       const actionsHtml = isMakerEditable ? "" : getCheckerActionButtons(item, isActive, "mobile");
       const actorLinesHtml = buildActorLinesHtml(item, isActive, "mobile");
+      const autoRevLineHtml = getActiveAutoReverseLineHtml(item, isActive);
       const subBranchLine = isDep ? "" : `<div class="m-row-sub" style="margin-top:0;">${escapeHtml(item.current_branch_name ? `${item.current_branch_name} (${curSol})` : `SOL ${curSol}`)}</div>`;
       const trackerRowHtml = isDep
         ? `<div style="display:flex;align-items:center;gap:8px;margin-top:5px;">${depFlowHtml}${prettyModHtml}</div>`
@@ -3879,9 +3965,10 @@ addEventListener("keydown", e => {
             <div class="m-row-title">${formatEmpNameHtml(item.employee, name, "font-weight:700;color:var(--ink);font-size:13px;")}</div>
             ${badgeHtml}
           </div>
-          ${roleLine}
           ${topDateLine}
+          ${roleLine}
           ${trackerRowHtml}
+          ${autoRevLineHtml}
           ${actorLinesHtml}
           ${actionsHtml ? `<div class="m-row-actions">${actionsHtml}</div>` : ""}
         </div>
@@ -4394,14 +4481,15 @@ addEventListener("keydown", e => {
     const actions = isMakerEditable ? "" : getCheckerActionButtons(item, isActive, "web");
     const prettyModHtml = getPrettyModifiedBadgeHtml(item);
     const actorLinesHtml = buildActorLinesHtml(item, isActive, "web");
+    const autoRevLineHtml = getActiveAutoReverseLineHtml(item, isActive);
     const remDaysBadge = getRemainingReverseDaysBadgeHtml(item, isDep, isActive);
-    const topDateLine = isDep ? `<div class="wr-meta" style="margin-top:4px;margin-bottom:4px;align-items:center;"><span style="display:inline-flex;align-items:center;flex-wrap:wrap;font-weight:600;color:#374151;">${escapeHtml(formatShortDate(item.from_date))} → ${escapeHtml(formatShortDate(item.to_date))}${remDaysBadge}</span></div>` : "";
+    const topDateLine = (isDep || (item.from_date && item.to_date)) ? `<div class="wr-meta" style="margin-top:4px;margin-bottom:4px;align-items:center;"><span style="display:inline-flex;align-items:center;flex-wrap:wrap;font-weight:600;color:#374151;">${escapeHtml(formatShortDate(item.from_date))} → ${escapeHtml(formatShortDate(item.to_date))}${remDaysBadge}</span></div>` : "";
     const rowClickAttrs = isMakerEditable ? ` onclick="editPendingItem('${escapeHtml(item.employee)}','${escapeHtml(item.row_name)}')" title="Click to edit or delete request"` : "";
 
     const showPrettyOnRole = !isDep && roleInfo.hasChange;
     const roleLineHtml = roleInfo.hasChange
-      ? `<div class="wr-meta" style="margin-top:4px;margin-bottom:4px;align-items:center;gap:${showPrettyOnRole ? 16 : 6}px;flex-wrap:nowrap;"><div style="display:flex;align-items:center;gap:6px;min-width:0;max-width:${showPrettyOnRole ? "calc(100% - 76px)" : "100%"};"><span style="flex-shrink:0;font-weight:600;color:#374151;">Role:</span>${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, "width:fit-content;max-width:calc(100% - 42px);min-width:min(155px,calc(100% - 42px));margin-top:0;", "sm")}</div>${showPrettyOnRole ? prettyModHtml : ""}</div>`
-      : (roleInfo.label ? `<div class="wr-meta" style="margin-top:3px;margin-bottom:2px;"><span style="color:#374151;font-weight:600;">Role: <span>${escapeHtml(roleInfo.label)}</span></span></div>` : "");
+      ? `<div class="wr-meta" style="margin-top:4px;margin-bottom:4px;align-items:center;gap:${showPrettyOnRole ? 16 : 6}px;flex-wrap:nowrap;">${buildFlowTrackerHtml(roleInfo.oldRole, roleInfo.newRole, `width:fit-content;max-width:${showPrettyOnRole ? "calc(100% - 76px)" : "100%"};min-width:min(155px,${showPrettyOnRole ? "calc(100% - 76px)" : "100%"});margin-top:0;`, "sm")}${showPrettyOnRole ? prettyModHtml : ""}</div>`
+      : (roleInfo.label ? `<div class="wr-meta" style="margin-top:3px;margin-bottom:2px;"><span style="color:#374151;font-weight:600;">${escapeHtml(roleInfo.label)}</span></div>` : "");
     const branchFlowHtml = isDep
       ? buildFlowTrackerHtml(curBranch, depBranch, "width:fit-content;max-width:calc(100% - 76px);min-width:min(240px,calc(100% - 76px));margin-top:0;")
       : `<span>SOL: ${escapeHtml(curBranch)}</span>`;
@@ -4417,9 +4505,10 @@ addEventListener("keydown", e => {
           </div>
           ${badge}
         </div>
-        ${roleLineHtml}
         ${topDateLine}
+        ${roleLineHtml}
         <div class="wr-sub" style="display:flex;align-items:center;gap:16px;">${branchFlowHtml}${showPrettyOnRole ? "" : prettyModHtml}</div>
+        ${autoRevLineHtml}
         ${actorLinesHtml}
         ${actions ? `<div class="wr-actions">${actions}</div>` : ""}
       </div>
