@@ -248,8 +248,12 @@ def get_context(context):
     # Get allowed SOL IDs for logged in user (BM gets only their branch, Admin gets None = all)
     allowed_sol_ids = get_user_allowed_sol_ids()
 
+    # Set False to show office branches (non-numeric SOL IDs like ZO/RO/HO) again
+    HIDE_OFFICE_BRANCHES = True
+    office_branch_filter = " AND TRIM(sol_id) REGEXP '^[0-9]+$' " if HIDE_OFFICE_BRANCHES else ""
+
     # 1. Fetch Sahayog Branches from MariaDB (filtered by user's authorized branch if restricted)
-    branch_query = """
+    branch_query = f"""
         SELECT 
             sol_id AS code,
             branch AS name,
@@ -258,6 +262,7 @@ def get_context(context):
             IFNULL(district, '') AS district
         FROM `tabSahayog Branch`
         WHERE IFNULL(sol_id, '') != ''
+        {office_branch_filter}
     """
     if allowed_sol_ids is not None:
         if not allowed_sol_ids:
@@ -322,10 +327,11 @@ def get_context(context):
     context.total_query_records = total_query_records
 
     # Pass all active Sahayog branches for Deputation branch search dropdown
-    context.all_sahayog_branches = frappe.db.sql("""
+    context.all_sahayog_branches = frappe.db.sql(f"""
         SELECT DISTINCT sol_id as code, branch as name
         FROM `tabSahayog Branch`
         WHERE IFNULL(sol_id, '') != ''
+        {office_branch_filter}
         ORDER BY CAST(sol_id AS UNSIGNED) ASC, sol_id ASC
     """, as_dict=True)
 
