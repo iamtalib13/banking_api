@@ -36,6 +36,7 @@ def get_columns():
 		{"fieldname": "to_date", "label": _("To Date"), "fieldtype": "Date", "width": 100},
 		{"fieldname": "duration_days", "label": _("Days"), "fieldtype": "Int", "width": 70},
 		{"fieldname": "remaining_days", "label": _("Days Left"), "fieldtype": "Data", "width": 100},
+		{"fieldname": "reversed_in_days", "label": _("Reversed In (Days)"), "fieldtype": "Int", "width": 130},
 		{"fieldname": "role_change", "label": _("Role"), "fieldtype": "Data", "width": 175},
 		{"fieldname": "work_class_change", "label": _("Work Class"), "fieldtype": "Data", "width": 110},
 		{"fieldname": "maker_display", "label": _("Maker"), "fieldtype": "Data", "width": 175},
@@ -203,6 +204,11 @@ def get_data(filters):
 				THEN GREATEST(DATEDIFF(item.to_date, CURDATE()) + 1, 0)
 				ELSE NULL
 			END AS remaining_days,
+			CASE
+				WHEN IFNULL(item.is_reversed, 0) = 1 AND item.reversal_date IS NOT NULL AND item.from_date IS NOT NULL
+				THEN GREATEST(DATEDIFF(DATE(item.reversal_date), item.from_date) + 1, 0)
+				ELSE NULL
+			END AS reversed_in_days,
 			item.old_role_id,
 			item.new_role_id,
 			item.old_work_class,
