@@ -1043,8 +1043,15 @@ def create_deputation_request(
     _notify_deputation_users(
         recipients=[clean_checker],
         subject=_("{0} Pending Approval: {1}").format(action_type, emp_title),
-        message=_("New {0} request for {1} ({2}, Period: {3} to {4}) submitted by {5}. Remarks: {6}").format(
-            action_type, emp_title, details, from_date, to_date, maker_label, clean_remarks
+        message=_build_finuser_email_html(
+            heading=_("New {0} Request (Pending Approval)").format(action_type),
+            emp_title=emp_title,
+            row=item_row,
+            extra_fields=[
+                ("Period", f"{from_date} → {to_date}"),
+                ("Submitted By", maker_label),
+                ("Remarks", clean_remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1196,12 +1203,19 @@ def create_role_workclass_request(
 
     saved_row = emp_doc.finuser_items[-1]
     details = _build_finuser_change_details(saved_row)
-    period_note = f", Period: {from_date} to {to_date}" if (from_date and to_date) else ""
+    period_fields = [("Period", f"{from_date} → {to_date}")] if (from_date and to_date) else []
     _notify_deputation_users(
         recipients=[clean_checker],
         subject=_("{0} Pending Approval: {1}").format(action_type, emp_title),
-        message=_("New {0} request for {1} (SOL {2}, {3}{4}) submitted by {5}. Remarks: {6}").format(
-            action_type, emp_title, current_sol_id, details, period_note, maker_label, clean_remarks
+        message=_build_finuser_email_html(
+            heading=_("New {0} Request (Pending Approval)").format(action_type),
+            emp_title=emp_title,
+            row=saved_row,
+            extra_fields=[
+                *period_fields,
+                ("Submitted By", maker_label),
+                ("Remarks", clean_remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1321,12 +1335,19 @@ def update_pending_maker_item(
     emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
     maker_label = _format_actor_label(frappe.session.user)
     details = _build_finuser_change_details(target_row)
-    period_note = f", Period: {target_row.from_date} to {target_row.to_date}" if (target_row.from_date and target_row.to_date) else ""
+    period_fields = [("Period", f"{target_row.from_date} → {target_row.to_date}")] if (target_row.from_date and target_row.to_date) else []
     _notify_deputation_users(
         recipients=[clean_checker],
         subject=_("{0} Updated (Pending): {1}").format(target_row.action_type, emp_title),
-        message=_("Pending {0} request for {1} ({2}{3}) was updated by Maker {4}. Remarks: {5}").format(
-            target_row.action_type, emp_title, details or f"SOL: {target_row.current_sol_id or 'N/A'}", period_note, maker_label, clean_remarks
+        message=_build_finuser_email_html(
+            heading=_("Pending {0} Request Updated").format(target_row.action_type),
+            emp_title=emp_title,
+            row=target_row,
+            extra_fields=[
+                *period_fields,
+                ("Updated By", maker_label),
+                ("Remarks", clean_remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1429,10 +1450,20 @@ def approve_finuser_item(employee, row_name, remarks):
         msg = _("{0} for {1} approved successfully! Updated in Finacle: {2}.").format(action_label, emp_title, details)
     else:
         msg = _("{0} for {1} approved successfully!").format(action_label, emp_title)
+    period_fields = [("Period", f"{row.from_date} → {row.to_date}")] if (row.from_date and row.to_date) else []
     _notify_deputation_users(
         recipients=[row.maker_id],
         subject=_("{0} Approved: {1}").format(action_label, emp_title),
-        message=_("{0}{1} Approved by {2}. Remarks: {3}").format(msg, period_note, checker_label, remarks),
+        message=_build_finuser_email_html(
+            heading=_("{0} Approved").format(action_label),
+            emp_title=emp_title,
+            row=row,
+            extra_fields=[
+                *period_fields,
+                ("Approved By", checker_label),
+                ("Remarks", remarks),
+            ],
+        ),
         reference_name=emp_doc.name,
     )
     return {"status": "success", "message": msg}
@@ -1459,8 +1490,14 @@ def reject_finuser_item(employee, row_name, remarks):
     _notify_deputation_users(
         recipients=[row.maker_id],
         subject=_("{0} Rejected: {1}").format(action_label, emp_title),
-        message=_("{0} request for {1} ({2}) was rejected by {3}. Remarks: {4}").format(
-            action_label, emp_title, details, checker_label, remarks
+        message=_build_finuser_email_html(
+            heading=_("{0} Rejected").format(action_label),
+            emp_title=emp_title,
+            row=row,
+            extra_fields=[
+                ("Rejected By", checker_label),
+                ("Remarks", remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1507,8 +1544,15 @@ def reverse_deputation_item(employee, row_name, remarks=None):
     _notify_deputation_users(
         recipients=[row.maker_id, row.checker_id],
         subject=_("{0} Reversed: {1}").format(action_label, emp_title),
-        message=_("{0} for {1} was manually reversed by {2}. Restored in Finacle: {3}. Remarks: {4}").format(
-            action_label, emp_title, actor_label, restored_details, clean_remarks
+        message=_build_finuser_email_html(
+            heading=_("{0} Manually Reversed").format(action_label),
+            emp_title=emp_title,
+            row=row,
+            reverse=True,
+            extra_fields=[
+                ("Reversed By", actor_label),
+                ("Remarks", clean_remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1566,8 +1610,15 @@ def extend_deputation_item(employee, row_name, new_to_date, remarks):
     _notify_deputation_users(
         recipients=[row.maker_id, row.checker_id],
         subject=_("{0} Extended: {1}").format(action_label, emp_title),
-        message=_("{0} for {1} ({2}) extended from {3} to {4} by {5}. Remarks: {6}").format(
-            action_label, emp_title, details, old_to, new_to, actor_label, clean_remarks
+        message=_build_finuser_email_html(
+            heading=_("{0} Extended").format(action_label),
+            emp_title=emp_title,
+            row=row,
+            extra_fields=[
+                ("Extended", f"{old_to} → {new_to}"),
+                ("Extended By", actor_label),
+                ("Remarks", clean_remarks),
+            ],
         ),
         reference_name=emp_doc.name,
     )
@@ -1821,20 +1872,60 @@ def _format_actor_label(user_id):
 
 def _build_finuser_change_details(row, reverse=False):
     """Formats exact SOL and Role transitions for emails and toast messages."""
+    return ", ".join(f"{k}: {v}" for k, v in _get_finuser_detail_pairs(row, reverse=reverse))
+
+
+def _get_finuser_detail_pairs(row, reverse=False):
+    """Returns ordered (label, value) pairs for SOL and Role transitions."""
     get = (lambda k: row.get(k)) if isinstance(row, dict) else (lambda k: getattr(row, k, None))
     action_type = str(get("action_type") or "").strip() or "Request"
-    parts = []
+    pairs = []
     if action_type in DEPUTATION_ACTIONS:
         cur_sol = str(get("current_sol_id") or "").strip() or "N/A"
         dep_sol = str(get("depute_sol_id") or "").strip() or "N/A"
-        parts.append(f"SOL: {dep_sol} → {cur_sol}" if reverse else f"SOL: {cur_sol} → {dep_sol}")
+        label = "Restored SOL" if reverse else "SOL"
+        pairs.append((label, f"{dep_sol} → {cur_sol}" if reverse else f"{cur_sol} → {dep_sol}"))
+    else:
+        cur_sol = str(get("current_sol_id") or "").strip()
+        if cur_sol:
+            pairs.append(("SOL", cur_sol))
     old_r = str(get("old_role_id") or "").strip()
     new_r = str(get("new_role_id") or "").strip()
     if new_r and old_r and old_r.upper() != new_r.upper():
-        parts.append(f"Role: {new_r} → {old_r}" if reverse else f"Role: {old_r} → {new_r}")
+        label = "Restored Role" if reverse else "Role"
+        pairs.append((label, f"{new_r} → {old_r}" if reverse else f"{old_r} → {new_r}"))
     elif new_r and not old_r and not reverse:
-        parts.append(f"Role: N/A → {new_r}")
-    return ", ".join(parts)
+        pairs.append(("Role", f"N/A → {new_r}"))
+    return pairs
+
+
+def _build_finuser_email_html(heading, emp_title, row, extra_fields=None, reverse=False, note=None):
+    """Builds a clean, multi-line HTML email body with one label-value pair per row."""
+    from html import escape
+
+    get = (lambda k: row.get(k)) if isinstance(row, dict) else (lambda k: getattr(row, k, None))
+    action_type = str(get("action_type") or "").strip() or "Request"
+    rows = [("Employee", emp_title), ("Action Type", action_type)]
+    rows.extend(_get_finuser_detail_pairs(row, reverse=reverse))
+    for k, v in (extra_fields or []):
+        if v is not None and str(v).strip() != "":
+            rows.append((k, str(v).strip()))
+
+    trs = "".join(
+        f'<tr>'
+        f'<td style="padding:4px 12px 4px 0;color:#64748b;font-weight:600;white-space:nowrap;vertical-align:top;">{escape(str(k))}:</td>'
+        f'<td style="padding:4px 0;color:#0f172a;font-weight:500;">{escape(str(v))}</td>'
+        f'</tr>'
+        for k, v in rows
+    )
+    note_html = f'<p style="margin:10px 0 0;color:#475569;font-size:12.5px;">{escape(note)}</p>' if note else ""
+    return (
+        f'<div style="font-family:Arial,sans-serif;font-size:13.5px;color:#0f172a;">'
+        f'<p style="margin:0 0 10px;font-weight:700;font-size:14.5px;color:#0f172a;">{escape(heading)}</p>'
+        f'<table style="border-collapse:collapse;font-size:13px;">{trs}</table>'
+        f'{note_html}'
+        f'</div>'
+    )
 
 
 def _notify_deputation_users(recipients, subject, message, reference_name=None):
@@ -1904,7 +1995,13 @@ def process_deputation_daily_scheduler():
         action_label = req.action_type or "Request"
         details = _build_finuser_change_details(req) or f"SOL: {req.current_sol_id or 'N/A'}"
         subject = f"{action_label} Expiring in 3 Days: {emp_title}"
-        msg = f"{action_label} for {emp_title} ({details}) will expire in 3 days ({req.to_date}) and auto-revert on the next day at 12:00 AM."
+        msg = _build_finuser_email_html(
+            heading=subject,
+            emp_title=emp_title,
+            row=req,
+            extra_fields=[("Expiry Date", req.to_date)],
+            note="This record will auto-revert at 12:00 AM on the next day.",
+        )
         _notify_deputation_users(
             recipients=[req.maker_id, req.checker_id],
             subject=subject,
@@ -1939,9 +2036,12 @@ def process_deputation_daily_scheduler():
         }):
             continue
         details = _build_finuser_change_details(req) or f"SOL: {req.current_sol_id or 'N/A'}"
-        msg = (
-            f"{action_label} request for {emp_title} ({details}) "
-            f"submitted on {req.submitted_on} has been pending Checker approval for 3+ days."
+        msg = _build_finuser_email_html(
+            heading=subject,
+            emp_title=emp_title,
+            row=req,
+            extra_fields=[("Submitted On", req.submitted_on)],
+            note="This request has been pending Checker approval for 3+ days.",
         )
         _notify_deputation_users(
             recipients=[req.checker_id, req.maker_id],
@@ -1980,7 +2080,13 @@ def process_deputation_daily_scheduler():
                 action_label = row.action_type or "Request"
                 restored_details = _build_finuser_change_details(row, reverse=True) or f"SOL: {exp.current_sol_id or 'N/A'}"
                 subject = f"{action_label} Expired & Reverted: {emp_title}"
-                message = f"{action_label} for {emp_title} has expired and was auto-reverted in Finacle. Restored: {restored_details}."
+                message = _build_finuser_email_html(
+                    heading=f"{action_label} Expired & Auto-Reverted",
+                    emp_title=emp_title,
+                    row=row,
+                    reverse=True,
+                    extra_fields=[("Reversal Mode", "Auto-Expired (Scheduler)")],
+                )
                 _notify_deputation_users(
                     recipients=[row.maker_id, row.checker_id],
                     subject=subject,
