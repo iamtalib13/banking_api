@@ -1036,13 +1036,15 @@ def create_deputation_request(
 
     emp_doc.append("finuser_items", item_row)
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or user_id
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    maker_label = _format_actor_label(frappe.session.user)
+    checker_label = _format_actor_label(clean_checker)
     details = _build_finuser_change_details(item_row)
     _notify_deputation_users(
         recipients=[clean_checker],
         subject=_("{0} Pending Approval: {1}").format(action_type, emp_title),
         message=_("New {0} request for {1} ({2}, Period: {3} to {4}) submitted by {5}. Remarks: {6}").format(
-            action_type, emp_title, details, from_date, to_date, frappe.session.user, clean_remarks
+            action_type, emp_title, details, from_date, to_date, maker_label, clean_remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1050,7 +1052,7 @@ def create_deputation_request(
     return {
         "status": "success",
         "employee": emp_doc.name,
-        "message": _("{0} request for {1} submitted to Checker ({2}) for approval.").format(action_type, emp_title, clean_checker)
+        "message": _("{0} request for {1} submitted to Checker ({2}) for approval.").format(action_type, emp_title, checker_label)
     }
 
 
@@ -1188,7 +1190,9 @@ def create_role_workclass_request(
         "checker_id": clean_checker,
     })
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or user_id
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    maker_label = _format_actor_label(frappe.session.user)
+    checker_label = _format_actor_label(clean_checker)
 
     saved_row = emp_doc.finuser_items[-1]
     details = _build_finuser_change_details(saved_row)
@@ -1197,7 +1201,7 @@ def create_role_workclass_request(
         recipients=[clean_checker],
         subject=_("{0} Pending Approval: {1}").format(action_type, emp_title),
         message=_("New {0} request for {1} (SOL {2}, {3}{4}) submitted by {5}. Remarks: {6}").format(
-            action_type, emp_title, current_sol_id, details, period_note, frappe.session.user, clean_remarks
+            action_type, emp_title, current_sol_id, details, period_note, maker_label, clean_remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1205,7 +1209,7 @@ def create_role_workclass_request(
     return {
         "status": "success",
         "employee": emp_doc.name,
-        "message": _("{0} request for {1} submitted to Checker ({2}) for approval.").format(action_type, emp_title, clean_checker),
+        "message": _("{0} request for {1} submitted to Checker ({2}) for approval.").format(action_type, emp_title, checker_label),
     }
 
 
@@ -1314,14 +1318,15 @@ def update_pending_maker_item(
     target_row.maker_datetime = frappe.utils.now_datetime()
     emp_doc.save(ignore_permissions=True)
 
-    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    maker_label = _format_actor_label(frappe.session.user)
     details = _build_finuser_change_details(target_row)
     period_note = f", Period: {target_row.from_date} to {target_row.to_date}" if (target_row.from_date and target_row.to_date) else ""
     _notify_deputation_users(
         recipients=[clean_checker],
         subject=_("{0} Updated (Pending): {1}").format(target_row.action_type, emp_title),
         message=_("Pending {0} request for {1} ({2}{3}) was updated by Maker {4}. Remarks: {5}").format(
-            target_row.action_type, emp_title, details or f"SOL: {target_row.current_sol_id or 'N/A'}", period_note, frappe.session.user, clean_remarks
+            target_row.action_type, emp_title, details or f"SOL: {target_row.current_sol_id or 'N/A'}", period_note, maker_label, clean_remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1415,7 +1420,8 @@ def approve_finuser_item(employee, row_name, remarks):
             )
 
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    checker_label = _format_actor_label(frappe.session.user)
     action_label = row.action_type or "Request"
     details = _build_finuser_change_details(row)
     period_note = f", Period: {row.from_date} to {row.to_date}" if (row.from_date and row.to_date) else ""
@@ -1426,7 +1432,7 @@ def approve_finuser_item(employee, row_name, remarks):
     _notify_deputation_users(
         recipients=[row.maker_id],
         subject=_("{0} Approved: {1}").format(action_label, emp_title),
-        message=_("{0}{1} Approved by {2}. Remarks: {3}").format(msg, period_note, frappe.session.user, remarks),
+        message=_("{0}{1} Approved by {2}. Remarks: {3}").format(msg, period_note, checker_label, remarks),
         reference_name=emp_doc.name,
     )
     return {"status": "success", "message": msg}
@@ -1446,14 +1452,15 @@ def reject_finuser_item(employee, row_name, remarks):
     row.status = "Rejected"
 
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    checker_label = _format_actor_label(frappe.session.user)
     action_label = row.action_type or "Request"
     details = _build_finuser_change_details(row) or f"SOL: {row.current_sol_id or 'N/A'}"
     _notify_deputation_users(
         recipients=[row.maker_id],
         subject=_("{0} Rejected: {1}").format(action_label, emp_title),
         message=_("{0} request for {1} ({2}) was rejected by {3}. Remarks: {4}").format(
-            action_label, emp_title, details, frappe.session.user, remarks
+            action_label, emp_title, details, checker_label, remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1493,14 +1500,15 @@ def reverse_deputation_item(employee, row_name, remarks=None):
     _apply_finuser_reversal(row, finacle_user_id, action="Reversal")
 
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    actor_label = _format_actor_label(frappe.session.user)
     action_label = row.action_type or "Request"
     restored_details = _build_finuser_change_details(row, reverse=True) or f"SOL: {row.current_sol_id or 'N/A'}"
     _notify_deputation_users(
         recipients=[row.maker_id, row.checker_id],
         subject=_("{0} Reversed: {1}").format(action_label, emp_title),
         message=_("{0} for {1} was manually reversed by {2}. Restored in Finacle: {3}. Remarks: {4}").format(
-            action_label, emp_title, frappe.session.user, restored_details, clean_remarks
+            action_label, emp_title, actor_label, restored_details, clean_remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1551,14 +1559,15 @@ def extend_deputation_item(employee, row_name, new_to_date, remarks):
     row.checker_remarks = f"{row.checker_remarks}\n{ext_note}" if row.checker_remarks else ext_note
 
     emp_doc.save(ignore_permissions=True)
-    emp_title = emp_doc.employee_name or emp_doc.user_id or employee
+    emp_title = _format_emp_label(emp_doc.employee_name, emp_doc.name)
+    actor_label = _format_actor_label(frappe.session.user)
     action_label = row.action_type or "Request"
     details = _build_finuser_change_details(row) or f"SOL: {row.current_sol_id or 'N/A'}"
     _notify_deputation_users(
         recipients=[row.maker_id, row.checker_id],
         subject=_("{0} Extended: {1}").format(action_label, emp_title),
         message=_("{0} for {1} ({2}) extended from {3} to {4} by {5}. Remarks: {6}").format(
-            action_label, emp_title, details, old_to, new_to, frappe.session.user, clean_remarks
+            action_label, emp_title, details, old_to, new_to, actor_label, clean_remarks
         ),
         reference_name=emp_doc.name,
     )
@@ -1787,6 +1796,29 @@ def _update_finacle_role_workclass(user_id, old_role=None, new_role=None, new_wo
         frappe.throw(_("Failed to update Role / Work Class in Finacle: {0}").format(str(e)))
 
 
+def _format_emp_label(emp_name, emp_id):
+    """Formats employee display as 'EMP NAME (EMP_ID)' for email readability."""
+    name = str(emp_name or "").strip()
+    eid = str(emp_id or "").strip()
+    if name and eid:
+        return f"{name} ({eid})"
+    return name or eid or "N/A"
+
+
+def _format_actor_label(user_id):
+    """Resolves a Frappe User ID (Maker/Checker) to 'EMP NAME (EMP_ID)' with safe fallback."""
+    uid = str(user_id or "").strip()
+    if not uid:
+        return "N/A"
+    emp = frappe.db.get_value("Employee", {"user_id": uid}, ["name", "employee_name"], as_dict=True)
+    if not emp:
+        emp = frappe.db.get_value("Employee", {"name": uid}, ["name", "employee_name"], as_dict=True)
+    if emp:
+        return _format_emp_label(emp.get("employee_name"), emp.get("name"))
+    full_name = frappe.db.get_value("User", uid, "full_name")
+    return f"{full_name} ({uid})" if (full_name and full_name != uid) else uid
+
+
 def _build_finuser_change_details(row, reverse=False):
     """Formats exact SOL and Role transitions for emails and toast messages."""
     get = (lambda k: row.get(k)) if isinstance(row, dict) else (lambda k: getattr(row, k, None))
@@ -1868,7 +1900,7 @@ def process_deputation_daily_scheduler():
     """, (reminder_date,), as_dict=True)
 
     for req in expiring_items:
-        emp_title = req.employee_name or req.user_id or req.employee
+        emp_title = _format_emp_label(req.employee_name, req.employee)
         action_label = req.action_type or "Request"
         details = _build_finuser_change_details(req) or f"SOL: {req.current_sol_id or 'N/A'}"
         subject = f"{action_label} Expiring in 3 Days: {emp_title}"
@@ -1895,7 +1927,7 @@ def process_deputation_daily_scheduler():
     """, (inactivity_cutoff,), as_dict=True)
 
     for req in stale_pending_items:
-        emp_title = req.employee_name or req.user_id or req.employee
+        emp_title = _format_emp_label(req.employee_name, req.employee)
         action_label = req.action_type or "Request"
         subject = f"Pending {action_label} Alert (3+ Days): {emp_title}"
         # Skip duplicate alert if already queued today for this employee & subject
@@ -1944,7 +1976,7 @@ def process_deputation_daily_scheduler():
                 row.remarks = (row.remarks or "") + "\nAuto-expired and reverted by scheduler."
                 _apply_finuser_reversal(row, exp.user_id or exp.employee, action="Auto-Reversal")
                 emp_doc.save(ignore_permissions=True)
-                emp_title = exp.employee_name or exp.user_id or exp.employee
+                emp_title = _format_emp_label(exp.employee_name, exp.employee)
                 action_label = row.action_type or "Request"
                 restored_details = _build_finuser_change_details(row, reverse=True) or f"SOL: {exp.current_sol_id or 'N/A'}"
                 subject = f"{action_label} Expired & Reverted: {emp_title}"
