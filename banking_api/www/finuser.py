@@ -1956,7 +1956,7 @@ def _notify_deputation_users(recipients, subject, message, reference_name=None):
                 message=message,
                 reference_doctype="Employee" if reference_name else None,
                 reference_name=reference_name,
-                now=False,
+                now=True,
             )
         except Exception:
             frappe.log_error(frappe.get_traceback(), f"Deputation email failed: {subject}")
