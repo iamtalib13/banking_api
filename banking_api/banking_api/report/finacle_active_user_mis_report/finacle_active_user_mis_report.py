@@ -16,8 +16,7 @@ def execute(filters=None):
 	columns = get_columns()
 	data = get_data(filters)
 	summary = get_report_summary(data)
-	chart = get_chart_data(data)
-	return columns, data, None, chart, summary
+	return columns, data, None, None, summary
 
 
 def get_columns():
