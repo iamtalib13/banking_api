@@ -85,13 +85,13 @@
    "label": "New Work Class"
   },
   {
-   "depends_on": "eval:['Deputation','Deputation & Role Update','Deactivation'].includes(doc.action_type)",
+   "depends_on": "eval:['Deputation','Deputation & Role Update','Role & Work Class Update','Role Update','Work Class Update','Deactivation'].includes(doc.action_type)",
    "fieldname": "from_date",
    "fieldtype": "Date",
    "label": "From Date"
   },
   {
-   "depends_on": "eval:['Deputation','Deputation & Role Update','Deactivation'].includes(doc.action_type)",
+   "depends_on": "eval:['Deputation','Deputation & Role Update','Role & Work Class Update','Role Update','Work Class Update','Deactivation'].includes(doc.action_type)",
    "fieldname": "to_date",
    "fieldtype": "Date",
    "in_list_view": 1,

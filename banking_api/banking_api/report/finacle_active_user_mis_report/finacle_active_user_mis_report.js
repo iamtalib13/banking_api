@@ -119,6 +119,46 @@ frappe.query_reports["Finacle Active User MIS Report"] = {
 			document.head.appendChild(style);
 		}
 
+		if (!document.getElementById("mis-neon-btn-styles")) {
+			$("head").append(`
+				<style id="mis-neon-btn-styles">
+					@keyframes misNeonBorder {
+						0% { background-position: 0% 50%; }
+						50% { background-position: 100% 50%; }
+						100% { background-position: 0% 50%; }
+					}
+					.mis-neon-btn {
+						position: relative;
+						z-index: 1;
+						border: 2px solid transparent !important;
+						background-clip: padding-box, border-box !important;
+						background-origin: padding-box, border-box !important;
+						background-size: 100% 100%, 200% 200% !important;
+						animation: misNeonBorder 2.5s linear infinite !important;
+						color: #ffffff !important;
+						font-weight: 600 !important;
+						transition: transform 0.15s ease, box-shadow 0.2s ease !important;
+					}
+					.mis-neon-clear {
+						background-image: linear-gradient(#1e3a8a, #1e3a8a), linear-gradient(90deg, #22d3ee, #3b82f6, #a855f7, #22d3ee) !important;
+						box-shadow: 0 0 10px rgba(34, 211, 238, 0.45) !important;
+					}
+					.mis-neon-clear:hover {
+						background-image: linear-gradient(#1d4ed8, #1d4ed8), linear-gradient(90deg, #67e8f9, #60a5fa, #c084fc, #67e8f9) !important;
+						box-shadow: 0 0 16px rgba(34, 211, 238, 0.85) !important;
+					}
+					.mis-neon-download {
+						background-image: linear-gradient(#064e3b, #064e3b), linear-gradient(90deg, #34d399, #10b981, #22d3ee, #34d399) !important;
+						box-shadow: 0 0 10px rgba(52, 211, 153, 0.45) !important;
+					}
+					.mis-neon-download:hover {
+						background-image: linear-gradient(#047857, #047857), linear-gradient(90deg, #6ee7b7, #34d399, #67e8f9, #6ee7b7) !important;
+						box-shadow: 0 0 16px rgba(52, 211, 153, 0.85) !important;
+					}
+				</style>
+			`);
+		}
+
 		// Add Clear Filters button
 		let $clear_btn = report.page.add_inner_button(__("Clear Filters"), function () {
 			report.filters.forEach(function (filter) {
@@ -126,18 +166,7 @@ frappe.query_reports["Finacle Active User MIS Report"] = {
 			});
 			report.refresh();
 		});
-		$clear_btn
-			.css({
-				"background-color": "#1d8dd8",
-				"color": "#ffffff",
-				"border-color": "#03050e",
-				"font-weight": "600",
-				"transition": "all 0.2s ease"
-			})
-			.hover(
-				function () { $(this).css({ "background-color": "#1d8dd8", "color": "#ffffff" }); },
-				function () { $(this).css({ "background-color": "#1d8dd8", "color": "#ffffff" }); }
-			);
+		$clear_btn.addClass("mis-neon-btn mis-neon-clear");
 
 		// Add Download Report button (black with hover)
 		let $download_btn = report.page.add_inner_button(__("Download Report"), function () {
@@ -165,18 +194,7 @@ frappe.query_reports["Finacle Active User MIS Report"] = {
 				__("Download")
 			);
 		});
-		$download_btn
-			.css({
-				"background-color": "#111827",
-				"color": "#ffffff",
-				"border-color": "#111827",
-				"font-weight": "600",
-				"transition": "all 0.2s ease"
-			})
-			.hover(
-				function () { $(this).css({ "background-color": "#374151", "border-color": "#374151", "color": "#ffffff" }); },
-				function () { $(this).css({ "background-color": "#111827", "border-color": "#111827", "color": "#ffffff" }); }
-			);
+		$download_btn.addClass("mis-neon-btn mis-neon-download");
 
 		// Hide Frappe standard Actions dropdown button
 		let hide_actions_interval = setInterval(() => {
