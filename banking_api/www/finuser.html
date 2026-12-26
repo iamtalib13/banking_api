@@ -2784,6 +2784,14 @@ if ($("dm-submit")) {
         showActionAlert("error", "Validation Failed", "Please select a New Role.");
         return;
       }
+      if (!fromDate || !toDate) {
+        showActionAlert("error", "Validation Failed", "Please select From Date and To Date.");
+        return;
+      }
+      if (toDate < fromDate) {
+        showActionAlert("error", "Validation Failed", "To Date cannot be before From Date.");
+        return;
+      }
       if (newRole === oldRole) {
         showActionAlert("error", "Validation Failed", "New Role must be different from Current Role.");
         return;
