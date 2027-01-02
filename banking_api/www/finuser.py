@@ -229,6 +229,12 @@ def can_manage_resigned():
     return bool(user_roles & RESIGNED_ACCESS_ROLES)
 
 
+def can_manage_permissions():
+    if frappe.session.user == "Administrator":
+        return True
+    return "CBS Support Executive" in set(frappe.get_roles(frappe.session.user))
+
+
 def can_disable_user():
     return can_manage_resigned()
 
@@ -249,6 +255,7 @@ def get_context(context):
     except Exception:
         context.csrf_token = getattr(getattr(frappe.session, 'data', None), 'csrf_token', '') or ''
     context.can_manage_resigned = can_manage_resigned()
+    context.is_admin = can_manage_permissions()
     if frappe.session.user == "Administrator":
         context.can_view_deactivated_report = True
     else:
@@ -981,6 +988,82 @@ def auto_deactivate_resigned_finacle_users():
             except Exception:
                 pass
         frappe.log_error(frappe.get_traceback(), "Auto Deactivate Resigned Finacle Users Failed")
+
+
+FINUSER_MANAGED_ROLES = [
+    "FinUser Maker",
+    "FinUser Checker",
+]
+
+
+@frappe.whitelist()
+def get_finuser_permission_users():
+    """Returns active users and their FinUser roles (Administrator or CBS Support Executive)."""
+    if not can_manage_permissions():
+        frappe.throw(_("Access Denied: Only Administrator or CBS Support Executive can manage permissions."), frappe.PermissionError)
+
+    users = frappe.db.sql(
+        """
+        SELECT
+            u.name AS user_id,
+            COALESCE(NULLIF(emp.employee_name, ''), NULLIF(u.full_name, ''), u.name) AS full_name,
+            IFNULL(emp.name, '') AS emp_id,
+            IFNULL(emp.designation, '') AS designation,
+            IFNULL(emp.sol_id, '') AS sol_id,
+            IFNULL(emp.branch, '') AS branch
+        FROM `tabUser` u
+        INNER JOIN `tabEmployee` emp ON emp.user_id = u.name AND emp.status = 'Active'
+        WHERE u.enabled = 1
+          AND u.name NOT IN ('Guest', 'Administrator')
+          AND u.user_type = 'System User'
+        ORDER BY full_name ASC
+        """,
+        as_dict=True,
+    )
+
+    role_rows = frappe.db.sql(
+        """
+        SELECT parent AS user_id, role
+        FROM `tabHas Role`
+        WHERE parenttype = 'User'
+          AND role IN %(roles)s
+        """,
+        {"roles": tuple(FINUSER_MANAGED_ROLES)},
+        as_dict=True,
+    )
+    user_roles_map = {}
+    for r in role_rows:
+        user_roles_map.setdefault(r.user_id, []).append(r.role)
+
+    for u in users:
+        u["roles"] = user_roles_map.get(u.user_id, [])
+
+    return {"users": users, "available_roles": FINUSER_MANAGED_ROLES}
+
+
+@frappe.whitelist()
+def update_finuser_user_roles(user_id, roles):
+    """Updates FinUser managed roles for a user (Administrator or CBS Support Executive)."""
+    if not can_manage_permissions():
+        frappe.throw(_("Access Denied: Only Administrator or CBS Support Executive can manage permissions."), frappe.PermissionError)
+
+    if isinstance(roles, str):
+        roles = frappe.parse_json(roles)
+    target_roles = set(roles or []) & set(FINUSER_MANAGED_ROLES)
+    if len(target_roles) > 1:
+        frappe.throw(_("A user can only be assigned either FinUser Maker or FinUser Checker, not both."))
+
+    user_doc = frappe.get_doc("User", user_id)
+    existing_non_managed = [
+        r.role for r in (user_doc.roles or []) if r.role not in FINUSER_MANAGED_ROLES
+    ]
+    user_doc.set("roles", [])
+    for r in existing_non_managed + sorted(target_roles):
+        user_doc.append("roles", {"role": r})
+    user_doc.save(ignore_permissions=True)
+    frappe.db.commit()
+
+    return {"status": "success", "message": _("Permissions updated for {0}").format(user_id)}
 
 
 # get_branch_checkers: Lists active branch COM / ROM / ZOM employees for sol_id and all active FinUser Checker role users.

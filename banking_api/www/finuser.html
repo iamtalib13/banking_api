@@ -373,9 +373,9 @@ body.split-mode #grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
   .ws-brand-ico{width:28px;height:28px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0}
   .ws-brand-txt{font-size:14px;font-weight:700;color:var(--ink);letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ws-nav{display:flex;flex-direction:column;gap:3px;flex:1}
-  .ws-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:none;border-radius:8px;background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:500;cursor:pointer;text-align:left;transition:background .12s,color .12s}
-  .ws-item:hover{background:var(--bg);color:var(--ink)}
-  .ws-item.on{background:var(--surf-2);color:var(--ink);font-weight:600}
+  .ws-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:none;border-left:3px solid transparent;border-radius:9px;background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:500;cursor:pointer;text-align:left;transition:all .18s ease}
+  .ws-item:hover{background:#eff6ff;color:#1d4ed8;transform:translateX(3px)}
+  .ws-item.on{background:linear-gradient(90deg,#eff6ff 0%,#f8fafc 100%);color:#1e40af;border-left-color:#2563eb;font-weight:600;box-shadow:0 2px 6px rgba(37,99,235,0.08)}
   .ws-item-lbl{flex:1}
   .ws-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--bg);color:var(--mute);border:1px solid var(--line)}
   .ws-item.on .ws-badge{background:var(--surf);color:var(--ink)}
@@ -469,6 +469,12 @@ body.split-mode #grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
       <span class="ws-item-lbl">Deactivated Report</span>
     </a>
     {% endif %}
+    {% if is_admin %}
+    <button class="ws-item" data-wnav="permissions" title="Permission Manager">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span class="ws-item-lbl">Permissions</span>
+    </button>
+    {% endif %}
   </nav>
 </aside>
 <header>
@@ -520,6 +526,41 @@ body.split-mode #grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
     <div id="wm-list" class="wa-grid"></div>
   </div>
 </section>
+{% if is_admin %}
+<section id="web-permissions-view" style="display:none;margin-left:216px;padding:24px;min-height:calc(100vh - var(--hdr-h,51px));background:var(--bg);">
+  <div style="background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 60%,#0ea5e9 100%);border-radius:14px;padding:20px 24px;color:#fff;margin-bottom:18px;box-shadow:0 8px 24px rgba(37,99,235,0.18);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+    <div style="display:flex;align-items:center;gap:14px;">
+      <div style="width:42px;height:42px;border-radius:11px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+      <div>
+        <div style="font-size:18px;font-weight:700;letter-spacing:-0.2px;">Permission Manager</div>
+        <div style="font-size:12.5px;opacity:0.88;">Search employees and assign FinUser Maker or Checker access (Administrator only)</div>
+      </div>
+    </div>
+    <div style="background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);padding:7px 14px;border-radius:999px;font-size:12.5px;font-weight:600;">
+      Active Access: <span id="perm-granted-count">0</span>
+    </div>
+  </div>
+
+  <div style="background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:18px;box-shadow:0 2px 10px rgba(0,0,0,0.03);">
+    <div style="position:relative;margin-bottom:14px;">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="perm-search" type="text" placeholder="Search by Emp ID, Name, Branch, SOL ID, or Designation..." style="width:100%;padding:11px 38px 11px 42px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13.5px;outline:none;background:#f8fafc;transition:all .15s;" onfocus="this.style.borderColor='#2563eb';this.style.background='#fff';this.style.boxShadow='0 0 0 4px rgba(37,99,235,0.12)'" onblur="this.style.borderColor='#cbd5e1';this.style.background='#f8fafc';this.style.boxShadow='none'">
+      <button id="perm-search-clear" type="button" title="Clear search" style="display:none;position:absolute;right:10px;top:50%;transform:translateY(-50%);border:none;background:#e2e8f0;color:#475569;width:22px;height:22px;border-radius:50%;font-size:14px;line-height:1;cursor:pointer;align-items:center;justify-content:center;">&times;</button>
+    </div>
+    <div id="perm-search-results"></div>
+  </div>
+
+  <div style="background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:0 2px 10px rgba(0,0,0,0.03);">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <span style="width:9px;height:9px;border-radius:50%;background:#10b981;display:inline-block;"></span>
+      <span style="font-size:14.5px;font-weight:700;color:var(--text);">Users with FinUser Access</span>
+    </div>
+    <div id="perm-list" style="overflow-x:auto;">Loading users...</div>
+  </div>
+</section>
+{% endif %}
 <section id="web-resigned-view">
   <div class="wr-panel">
     <div class="wr-panel-hd">
@@ -1438,6 +1479,10 @@ $("exp").onclick = () => {
       ])
     ];
     downloadCsv(rows, "missing-in-finacle-employees.csv");
+    return;
+  }
+  if (window.isWebPermissionsActive && window.isWebPermissionsActive()) {
+    if (typeof window.exportPermissionUsers === "function") window.exportPermissionUsers();
     return;
   }
   if (window.isWebResignedActive && window.isWebResignedActive()) {
@@ -4544,6 +4589,7 @@ addEventListener("keydown", e => {
   window.isWebRequestsActive = () => webNav === "requests";
   window.isWebMissingActive = () => webNav === "missing";
   window.isWebResignedActive = () => webNav === "resigned";
+  window.isWebPermissionsActive = () => webNav === "permissions";
 
   if ($("ws-usr-badge")) $("ws-usr-badge").textContent = ALL_USERS.length;
   if ($("ws-br-badge")) $("ws-br-badge").textContent = BRANCHES.length;
@@ -4651,11 +4697,13 @@ addEventListener("keydown", e => {
     const reqView = $("web-requests-view");
     const missView = $("web-missing-view");
     const resView = $("web-resigned-view");
+    const permView = $("web-permissions-view");
     if (reqView) reqView.style.display = nav === "requests" ? "block" : "none";
     if (missView) missView.style.display = nav === "missing" ? "block" : "none";
     if (resView) resView.style.display = nav === "resigned" ? "block" : "none";
+    if (permView) permView.style.display = nav === "permissions" ? "block" : "none";
 
-    if (nav === "requests" || nav === "missing" || nav === "resigned") {
+    if (nav === "requests" || nav === "missing" || nav === "resigned" || nav === "permissions") {
       grid.style.display = "none";
       usersView.style.display = "none";
       $("empty").style.display = "none";
@@ -4670,6 +4718,8 @@ addEventListener("keydown", e => {
         fetchMissingCache().then(() => {
           if (webNav === "missing") renderMissingView();
         });
+      } else if (nav === "permissions") {
+        if (typeof window.loadPermissionManager === "function") window.loadPermissionManager();
       } else {
         if ($("q")) $("q").placeholder = "Search resigned employees by ID, Finacle ID, name, SOL, branch or role...";
         renderResignedView();
@@ -4687,6 +4737,163 @@ addEventListener("keydown", e => {
   });
 
   renderWebRequestsList();
+})();
+
+(function initPermissionManager() {
+  const permList = $("perm-list");
+  const permSearchResults = $("perm-search-results");
+  const permSearch = $("perm-search");
+  const permGrantedCount = $("perm-granted-count");
+  if (!permList) return;
+  let permUsers = [];
+  let permRoles = [];
+
+  function buildPermTable(rows, emptyMsg) {
+    if (!rows.length) {
+      return `<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">${emptyMsg}</div>`;
+    }
+    return `
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--muted);background:var(--bg);">
+            <th style="padding:9px 10px;">User</th>
+            <th style="padding:9px 10px;">Emp ID</th>
+            <th style="padding:9px 10px;">Branch</th>
+            <th style="padding:9px 10px;">SOL ID</th>
+            ${permRoles.map(r => `<th style="padding:9px 10px;text-align:center;">${escapeHtml(r)}</th>`).join("")}
+            <th style="padding:9px 10px;text-align:right;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.slice(0, 50).map(u => `
+            <tr data-uid="${escapeHtml(u.user_id)}" style="border-bottom:1px solid var(--border);">
+              <td style="padding:9px 10px;"><b>${escapeHtml(u.full_name)}</b><br><span style="font-size:11.5px;color:var(--muted);">${escapeHtml(u.designation || "-")}</span></td>
+              <td style="padding:9px 10px;">${escapeHtml(u.emp_id || "-")}</td>
+              <td style="padding:9px 10px;">${escapeHtml(u.branch || "-")}</td>
+              <td style="padding:9px 10px;">${escapeHtml(u.sol_id || "-")}</td>
+              ${permRoles.map(r => `
+                <td style="padding:9px 10px;text-align:center;">
+                  <input type="checkbox" class="perm-cb" data-role="${escapeHtml(r)}" ${(u.roles || []).includes(r) ? "checked" : ""} style="width:16px;height:16px;cursor:pointer;">
+                </td>
+              `).join("")}
+              <td style="padding:9px 10px;text-align:right;">
+                <button class="perm-save-btn" style="padding:6px 14px;border-radius:6px;border:none;background:#2563eb;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">Save</button>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function renderPermTable() {
+    const q = (permSearch ? permSearch.value : "").trim().toLowerCase();
+    if (permSearchResults) {
+      if (q) {
+        const matches = permUsers.filter(u =>
+          [u.full_name, u.user_id, u.emp_id, u.branch, u.sol_id, u.designation].some(v => String(v || "").toLowerCase().includes(q))
+        );
+        permSearchResults.innerHTML = `<div style="font-size:13px;font-weight:600;margin-bottom:8px;color:#2563eb;">Search Results (${matches.length})</div>` + buildPermTable(matches, "No matching user found.");
+      } else {
+        permSearchResults.innerHTML = '<div style="padding:12px 14px;background:var(--bg);border-radius:8px;font-size:12.5px;color:var(--muted);">Type Emp ID, Name, Branch, SOL ID, or Designation above to search and assign Maker/Checker access.</div>';
+      }
+    }
+    const granted = permUsers.filter(u => (u.roles || []).length > 0);
+    if (permGrantedCount) permGrantedCount.textContent = granted.length;
+    permList.innerHTML = buildPermTable(granted, "No users have FinUser access yet.");
+  }
+
+  [$("web-permissions-view")].forEach(container => {
+    if (!container) return;
+    container.addEventListener("change", e => {
+      const cb = e.target.closest(".perm-cb");
+      if (!cb || !cb.checked) return;
+      const tr = cb.closest("tr");
+      if (!tr) return;
+      tr.querySelectorAll(".perm-cb").forEach(other => {
+        if (other !== cb) other.checked = false;
+      });
+    });
+    container.addEventListener("click", async e => {
+      const btn = e.target.closest(".perm-save-btn");
+      if (!btn) return;
+      const tr = btn.closest("tr");
+      const uid = tr.dataset.uid;
+      const roles = Array.from(tr.querySelectorAll(".perm-cb:checked")).map(cb => cb.dataset.role);
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+      try {
+        const res = await fetch("/api/method/banking_api.www.finuser.update_finuser_user_roles", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Frappe-CSRF-Token": (window.frappe && window.frappe.csrf_token) || "{{ frappe.session.csrf_token }}"
+          },
+          body: JSON.stringify({ user_id: uid, roles })
+        });
+        const data = await res.json();
+        if (data.message && data.message.status === "success") {
+          const u = permUsers.find(x => x.user_id === uid);
+          if (u) u.roles = roles;
+          renderPermTable();
+        } else {
+          alert("Failed to update permissions.");
+          btn.textContent = "Save";
+          btn.disabled = false;
+        }
+      } catch (err) {
+        alert("Error: " + err.message);
+        btn.textContent = "Save";
+        btn.disabled = false;
+      }
+    });
+  });
+
+  if (permSearch) {
+    permSearch.addEventListener("input", () => {
+      const clr = $("perm-search-clear");
+      if (clr) clr.style.display = permSearch.value ? "flex" : "none";
+      renderPermTable();
+    });
+  }
+  if ($("perm-search-clear")) {
+    $("perm-search-clear").addEventListener("click", () => {
+      if (permSearch) {
+        permSearch.value = "";
+        permSearch.focus();
+      }
+      $("perm-search-clear").style.display = "none";
+      renderPermTable();
+    });
+  }
+
+  window.exportPermissionUsers = function() {
+    const granted = permUsers.filter(u => (u.roles || []).length > 0);
+    if (!granted.length) {
+      alert("No users with FinUser access to export.");
+      return;
+    }
+    const rows = [["User Name", "Designation", "User ID", "Emp ID", "Branch", "SOL ID", "Roles"]];
+    granted.forEach(u => {
+      rows.push([u.full_name || "", u.designation || "", u.user_id || "", u.emp_id || "", u.branch || "", u.sol_id || "", (u.roles || []).join(", ")]);
+    });
+    downloadCsv(rows, "finuser-permissions.csv");
+  };
+
+  window.loadPermissionManager = async function() {
+    if (permUsers.length) { renderPermTable(); return; }
+    permList.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted);">Loading users...</div>';
+    try {
+      const res = await fetch("/api/method/banking_api.www.finuser.get_finuser_permission_users");
+      const data = await res.json();
+      const msg = data.message || {};
+      permUsers = msg.users || [];
+      permRoles = msg.available_roles || [];
+      renderPermTable();
+    } catch (err) {
+      permList.innerHTML = '<div style="padding:24px;text-align:center;color:#ef4444;">Failed to load users.</div>';
+    }
+  };
 })();
 
 (function handleDeepLinkParams() {
